@@ -1,0 +1,89 @@
+import { lazy } from 'react';
+import { Navigate } from 'react-router-dom';
+
+const Login = lazy(() => import('@/pages/Login'));
+const Dashboard = lazy(() => import('@/pages/Dashboard'));
+const DocumentManage = lazy(() => import('@/pages/DocumentManage'));
+const KnowledgeSearch = lazy(() => import('@/pages/KnowledgeSearch'));
+const RAGChat = lazy(() => import('@/pages/RAGChat'));
+const UserManage = lazy(() => import('@/pages/UserManage'));
+const RoleManage = lazy(() => import('@/pages/RoleManage'));
+const TestCaseManage = lazy(() => import('@/pages/TestCaseManage'));
+const RuleTemplateManage = lazy(() => import('@/pages/RuleTemplateManage'));
+const AuditLogManage = lazy(() => import('@/pages/AuditLogManage'));
+
+export interface RouteConfig {
+  path: string;
+  element: React.ReactNode;
+  title?: string;
+  permission?: string;
+  children?: RouteConfig[];
+}
+
+export const publicRoutes: RouteConfig[] = [
+  { path: '/login', element: <Login /> },
+];
+
+export const privateRoutes: RouteConfig[] = [
+  { path: '/', element: <Navigate to="/dashboard" replace /> },
+  {
+    path: '/dashboard',
+    element: <Dashboard />,
+    title: '系统看板',
+    permission: 'dashboard:view',
+  },
+  {
+    path: '/knowledge/documents',
+    element: <DocumentManage />,
+    title: '文档管理',
+    permission: 'document:view',
+  },
+  {
+    path: '/knowledge/search',
+    element: <KnowledgeSearch />,
+    title: '智能检索',
+    permission: 'knowledge:view',
+  },
+  {
+    path: '/knowledge/chat',
+    element: <RAGChat />,
+    title: '智能对话',
+    permission: 'knowledge:chat',
+  },
+  {
+    path: '/testcases',
+    element: <Navigate to="/testcases/list" replace />,
+    title: '慧测中心',
+    permission: 'testcase:view',
+  },
+  {
+    path: '/testcases/list',
+    element: <TestCaseManage />,
+    title: '测试用例生成',
+    permission: 'testcase:view',
+  },
+  {
+    path: '/testcases/rule-templates',
+    element: <RuleTemplateManage />,
+    title: '规则模板管理',
+    permission: 'testcase:view',
+  },
+  {
+    path: '/system/users',
+    element: <UserManage />,
+    title: '用户管理',
+    permission: 'user:view',
+  },
+  {
+    path: '/system/roles',
+    element: <RoleManage />,
+    title: '角色权限',
+    permission: 'role:view',
+  },
+  {
+    path: '/system/audit-logs',
+    element: <AuditLogManage />,
+    title: '审计日志',
+    permission: 'audit:view',
+  },
+];

@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: rag_postgres
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: testknowledge
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    container_name: rag_backend
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - backend/.env
+    environment:
+      # 覆盖 .env 中的 localhost 为容器内服务名
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/testknowledge
+      # Embedding 指向宿主机 Ollama（LLM 通过 .env 配置，保持原样）
+      EMBEDDING_BASE_URL: http://host.docker.internal:11434/v1
+      # 容器内路径
+      CHROMA_PERSIST_DIR: ./data/chroma
+      UPLOAD_DIR: ./uploads
+      TEST_CASE_RULES_PATH: /.ai/rules/ai_test_case_rules.md
+      # Docker 部署后的前端地址
+      CORS_ORIGINS: '["http://localhost:5173", "http://localhost:8080", "http://localhost:18000" ]'
+    volumes:
+      - backend_data:/app/data
+      - backend_uploads:/app/uploads
+      - ./backend:/app
+      - ./.ai:/.ai  # 挂载项目根目录的 AI 规则文件到容器内 /.ai
+    ports:
+      - "18000:8000"
+
+  frontend:
+    build: ./frontend
+    container_name: rag_frontend
+    restart: always
+    depends_on:
+      - backend
+    ports:
+      - "8080:80"
+
+volumes:
+  postgres_data:
+  backend_data:
+  backend_uploads:

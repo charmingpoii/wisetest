@@ -1,0 +1,39 @@
+# ===== 密钥/环境变量（绝不提交）=====
+.env
+.env.local
+*.env
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# ===== Node / 前端 =====
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-error.log*
+
+# ===== 运行时数据（不入库）=====
+backend/uploads/
+backend/data/chroma/
+backend/data/
+
+# ===== IDE / 系统 =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# ===== 测试素材 / 大文件（按需保留）=====
+*.pptx
+*.docx
+*.xlsx
+extracted_content.txt
+pptx_extracted.txt

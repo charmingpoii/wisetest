@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(docker-compose logs *)",
+      "Bash(docker exec *)",
+      "Bash(mkdir -p D:/CC/CC-TEST/.ai/rules D:/CC/CC-TEST/.ai/skills)",
+      "Bash(mv D:/CC/CC-TEST/ai_test_case_rules.md D:/CC/CC-TEST/.ai/rules/ai_test_case_rules.md)",
+      "Bash(python -m py_compile app/schemas/rule_template.py app/schemas/testcase.py)",
+      "Bash(python -m py_compile app/services/rule_template_service.py)",
+      "Bash(python -m py_compile app/services/testcase_service.py)",
+      "Bash(python -m py_compile app/api/rule_templates.py)",
+      "Bash(python -m py_compile app/api/testcases.py)",
+      "Bash(python -m py_compile app/utils/init_data.py app/main.py)",
+      "Bash(python -m py_compile app/main.py app/db/models.py app/services/testcase_service.py app/services/rule_template_service.py app/api/testcases.py app/api/rule_templates.py app/utils/init_data.py app/schemas/rule_template.py app/schemas/testcase.py)",
+      "Bash(npx tsc *)",
+      "Bash(docker-compose up *)",
+      "Bash(python -m py_compile app/db/models.py)",
+      "Bash(docker-compose restart *)",
+      "Bash(curl -s http://localhost:18000/health)",
+      "Bash(python -c ' *)",
+      "Bash(python -m py_compile app/services/document_service.py app/api/documents.py)",
+      "Bash(python -m py_compile app/api/rule_templates.py app/api/audit_logs.py app/services/audit_service.py app/schemas/audit.py app/db/models.py app/main.py)",
+      "Bash(python -m py_compile app/api/documents.py app/api/testcases.py)",
+      "Bash(python -m py_compile app/utils/init_data.py)"
+    ]
+  }
+}
