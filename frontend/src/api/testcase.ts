@@ -7,6 +7,7 @@ export const createOutline = (
     supplement?: string;
     categoryIds?: number[];
     ruleTemplateId?: number | null;
+    skillIds?: number[];
   },
   onProgress?: (percent: number) => void
 ) => {
@@ -19,6 +20,9 @@ export const createOutline = (
   }
   if (data.ruleTemplateId != null) {
     formData.append('rule_template_id', String(data.ruleTemplateId));
+  }
+  if (data.skillIds && data.skillIds.length > 0) {
+    formData.append('skill_ids', JSON.stringify(data.skillIds));
   }
   return request.post('/testcases/outlines/create', formData, {
     onUploadProgress: (e: any) => {
@@ -53,9 +57,12 @@ export const getOutlineDetail = (id: number) =>
 export const deleteOutline = (id: number) =>
   request.delete(`/testcases/outlines/${id}`);
 
-export const regenerateOutline = (id: number, ruleTemplateId?: number | null) => {
+export const regenerateOutline = (id: number, ruleTemplateId?: number | null, skillIds?: number[]) => {
   const formData = new FormData();
   if (ruleTemplateId != null) formData.append('rule_template_id', String(ruleTemplateId));
+  if (skillIds && skillIds.length > 0) {
+    formData.append('skill_ids', JSON.stringify(skillIds));
+  }
   return request.post(`/testcases/outlines/${id}/regenerate`, formData);
 };
 
@@ -66,3 +73,41 @@ export const downloadOutline = (id: number) =>
   request.get(`/testcases/outlines/${id}/download`, {
     responseType: 'blob',
   });
+
+// 测试用例审批与匹配
+export const getOutlineScenes = (outlineId: number) =>
+  request.get(`/testcases/outlines/${outlineId}/scenes`);
+
+export const getOutlineTestCases = (outlineId: number, params?: {
+  scene_index?: number;
+  match_status?: string;
+  approval_status?: string;
+  skip?: number;
+  limit?: number;
+}) =>
+  request.get(`/testcases/outlines/${outlineId}/test-cases`, { params });
+
+export const matchTestCase = (caseId: number, sceneIndex: number) => {
+  const formData = new FormData();
+  formData.append('scene_index', String(sceneIndex));
+  return request.post(`/testcases/test-cases/${caseId}/match`, formData);
+};
+
+export const approveTestCase = (caseId: number, approvalStatus: 'approved' | 'rejected') => {
+  const formData = new FormData();
+  formData.append('approval_status', approvalStatus);
+  return request.post(`/testcases/test-cases/${caseId}/approve`, formData);
+};
+
+export const batchApproveTestCases = (outlineId: number, caseIds: number[], approvalStatus: 'approved' | 'rejected') => {
+  const formData = new FormData();
+  formData.append('case_ids', JSON.stringify(caseIds));
+  formData.append('approval_status', approvalStatus);
+  return request.post(`/testcases/outlines/${outlineId}/batch-approve`, formData);
+};
+
+export const finishOutlineReview = (outlineId: number, approvalStatus: 'approved' | 'rejected') => {
+  const formData = new FormData();
+  formData.append('approval_status', approvalStatus);
+  return request.post(`/testcases/outlines/${outlineId}/finish-review`, formData);
+};

@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Table, Button, Modal, Form, Input, Select, Switch, Space, Popconfirm,
-  message, Card,
+  Button, Modal, Form, Input, Select, Switch, Card, message,
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined,
@@ -9,6 +8,9 @@ import {
 import { useAuthStore } from '@/stores/authStore';
 import { getUsers, createUser, updateUser, deleteUser } from '@/api/user';
 import { getRoles } from '@/api/role';
+import PageHeader from '@/components/PageHeader';
+import DataTable from '@/components/DataTable';
+import ActionButtonGroup from '@/components/ActionButtonGroup';
 
 export default function UserManage() {
   const [data, setData] = useState<any[]>([]);
@@ -98,57 +100,69 @@ export default function UserManage() {
       title: '状态',
       dataIndex: 'is_active',
       key: 'is_active',
-      render: (v: boolean) => (
-        <Switch checked={v} disabled size="small" />
-      ),
+      render: (v: boolean) => <Switch checked={v} disabled size="small" />,
     },
     {
       title: '创建时间',
       dataIndex: 'created_at',
       key: 'created_at',
-      render: (t: string) => new Date(t).toLocaleString(),
+      render: (t: string) => (t ? new Date(t).toLocaleString() : '-'),
     },
     {
       title: '操作',
       key: 'action',
+      width: 140,
       render: (_: any, record: any) => (
-        <Space>
-          {hasPermission('user:update') && (
-            <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)}>编辑</Button>
-          )}
-          {hasPermission('user:delete') && (
-            <Popconfirm title="确认删除?" onConfirm={() => handleDelete(record.id)}>
-              <Button size="small" danger icon={<DeleteOutlined />}>删除</Button>
-            </Popconfirm>
-          )}
-        </Space>
+        <ActionButtonGroup
+          actions={[
+            hasPermission('user:update') && {
+              key: 'edit',
+              icon: <EditOutlined />,
+              label: '编辑',
+              onClick: () => handleEdit(record),
+            },
+          ].filter(Boolean) as any}
+          moreActions={[
+            hasPermission('user:delete') && {
+              key: 'delete',
+              icon: <DeleteOutlined />,
+              label: '删除',
+              danger: true,
+              confirmTitle: '确认删除?',
+              onClick: () => handleDelete(record.id),
+            },
+          ].filter(Boolean) as any}
+        />
       ),
     },
   ];
 
   return (
     <div>
-      <h2 style={{ marginBottom: 16 }}>用户管理</h2>
-      <Card style={{ marginBottom: 16 }}>
-        <Space wrap>
-          <Input.Search
-            placeholder="搜索用户"
-            allowClear
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            onSearch={fetchData}
-            style={{ width: 300 }}
-            prefix={<SearchOutlined />}
-          />
-          {hasPermission('user:create') && (
+      <PageHeader
+        title="用户管理"
+        extra={
+          hasPermission('user:create') && (
             <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
               新建用户
             </Button>
-          )}
-        </Space>
+          )
+        }
+      />
+
+      <Card style={{ marginBottom: 16 }}>
+        <Input.Search
+          placeholder="搜索用户"
+          allowClear
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+          onSearch={fetchData}
+          style={{ width: 300 }}
+          prefix={<SearchOutlined />}
+        />
       </Card>
 
-      <Table rowKey="id" columns={columns} dataSource={data} loading={loading} pagination={{ pageSize: 10 }} />
+      <DataTable rowKey="id" columns={columns} dataSource={data} loading={loading} pagination={{ pageSize: 10 }} />
 
       <Modal
         title={editing ? '编辑用户' : '新建用户'}
@@ -175,7 +189,11 @@ export default function UserManage() {
             <Input.Password />
           </Form.Item>
           <Form.Item name="role_id" label="角色">
-            <Select placeholder="选择角色" allowClear options={roles.map((r) => ({ label: r.name, value: r.id }))} />
+            <Select
+              placeholder="选择角色"
+              allowClear
+              options={roles.map((r) => ({ label: r.name, value: r.id }))}
+            />
           </Form.Item>
           <Form.Item name="is_active" label="状态" valuePropName="checked" initialValue={true}>
             <Switch />

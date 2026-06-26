@@ -10,16 +10,17 @@
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
   },
   "dependencies": {
+    "@ant-design/icons": "^5.3.7",
+    "antd": "^5.17.3",
+    "axios": "^1.7.2",
+    "dayjs": "^1.11.11",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "react-router-dom": "^6.23.1",
-    "antd": "^5.17.3",
-    "@ant-design/icons": "^5.3.7",
-    "axios": "^1.7.2",
-    "zustand": "^4.5.2",
-    "dayjs": "^1.11.11",
     "react-markdown": "^9.0.1",
-    "uuid": "^9.0.1"
+    "react-router-dom": "^6.23.1",
+    "recharts": "^3.8.1",
+    "uuid": "^9.0.1",
+    "zustand": "^4.5.2"
   },
   "devDependencies": {
     "@types/react": "^18.2.66",

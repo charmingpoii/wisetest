@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import {
   Input, Button, List, Card, Spin, Tag, Space, Avatar, Typography,
-  Empty, Divider, Modal,
+  Empty, Divider, Modal, theme,
 } from 'antd';
 import {
   SendOutlined, UserOutlined, RobotOutlined,
@@ -11,6 +11,7 @@ import { chat, getChatHistory, deleteChatHistory } from '@/api/rag';
 import { useRagChatStore } from '@/stores/ragChatStore';
 import ReactMarkdown from 'react-markdown';
 import dayjs from 'dayjs';
+import PageHeader from '@/components/PageHeader';
 
 const { Text } = Typography;
 
@@ -27,6 +28,7 @@ export default function RAGChat() {
   const [sessions, setSessions] = useState<HistorySession[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const { token } = theme.useToken();
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -221,13 +223,13 @@ export default function RAGChat() {
                   padding: '8px 12px',
                   cursor: 'pointer',
                   borderRadius: 6,
-                  background: s.session_id === store.sessionId ? '#e6f7ff' : 'transparent',
+                  background: s.session_id === store.sessionId ? 'var(--huitest-info-light)' : 'transparent',
                 }}
                 onClick={() => loadSession(s.session_id)}
               >
                 <div style={{ width: '100%' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <MessageOutlined style={{ color: '#1890ff' }} />
+                    <MessageOutlined style={{ color: token.colorPrimary }} />
                     <Text
                       ellipsis
                       style={{
@@ -258,18 +260,19 @@ export default function RAGChat() {
 
       {/* Main Chat Area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-        <h2 style={{ marginBottom: 16, flexShrink: 0 }}>
-          智能对话 {store.sessionId && <Text type="secondary" style={{ fontSize: 14 }}>({store.sessionId.slice(0, 8)}...)</Text>}
-        </h2>
+        <PageHeader
+          title="智能对话"
+          subtitle={store.sessionId ? `会话 ID: ${store.sessionId.slice(0, 8)}...` : undefined}
+        />
 
         <Card
           style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
           bodyStyle={{ flex: 1, overflow: 'auto', padding: '16px 24px' }}
         >
           {store.messages.length === 0 && (
-            <div style={{ textAlign: 'center', paddingTop: 60, color: '#999' }}>
-              <RobotOutlined style={{ fontSize: 48, marginBottom: 16 }} />
-              <p>你好！我是智能测试助手 🧪</p>
+            <div style={{ textAlign: 'center', paddingTop: 60, color: token.colorTextSecondary }}>
+              <RobotOutlined style={{ fontSize: 48, marginBottom: 16, color: token.colorPrimary }} />
+              <p style={{ fontSize: 16, fontWeight: 500 }}>你好！我是智能测试助手</p>
               <p>你可以问我任何关于测试领域的问题</p>
               <Divider />
               <Text type="secondary">左侧可查看历史对话记录</Text>
@@ -292,14 +295,14 @@ export default function RAGChat() {
                   <Avatar
                     icon={msg.role === 'user' ? <UserOutlined /> : <RobotOutlined />}
                     style={{
-                      background: msg.role === 'user' ? '#1890ff' : '#52c41a',
+                      background: msg.role === 'user' ? token.colorPrimary : token.colorSuccess,
                       flexShrink: 0,
                     }}
                   />
                   <div
                     style={{
                       maxWidth: '80%',
-                      background: msg.role === 'user' ? '#e6f7ff' : '#f6ffed',
+                      background: msg.role === 'user' ? 'var(--huitest-info-light)' : 'var(--huitest-success-light)',
                       padding: '12px 16px',
                       borderRadius: msg.role === 'user' ? '12px 12px 0 12px' : '12px 12px 12px 0',
                       wordBreak: 'break-word',
@@ -336,7 +339,7 @@ export default function RAGChat() {
           <div ref={messagesEndRef} />
           {loading && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0' }}>
-              <Avatar icon={<RobotOutlined />} style={{ background: '#52c41a' }} />
+              <Avatar icon={<RobotOutlined />} style={{ background: token.colorSuccess }} />
               <Spin size="small" />
               <Text type="secondary">思考中...</Text>
             </div>

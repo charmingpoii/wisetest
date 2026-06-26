@@ -29,6 +29,11 @@ class TestCaseOutlineOut(TestCaseOutlineBase):
     category_ids: Optional[List[int]] = None
     use_rag: bool = False
     rule_template_id: Optional[int] = None
+    skill_ids: Optional[List[int]] = None
+    scenes: Optional[List[Any]] = None
+    approval_status: str = "pending_review"
+    reviewed_by: Optional[int] = None
+    reviewed_at: Optional[datetime] = None
     created_by: Optional[int] = None
     created_at: datetime
     updated_at: datetime
@@ -62,6 +67,10 @@ class TestCaseBase(BaseModel):
 
 class TestCaseCreate(TestCaseBase):
     outline_id: Optional[int] = None
+    scene_index: Optional[int] = None
+    match_status: Optional[str] = "unmatched"
+    matched_by: Optional[str] = "ai"
+    approval_status: Optional[str] = "pending"
 
 
 class TestCaseUpdate(BaseModel):
@@ -76,6 +85,10 @@ class TestCaseUpdate(BaseModel):
     expected_result: Optional[str] = None
     test_data: Optional[str] = None
     status: Optional[str] = None
+    scene_index: Optional[int] = None
+    match_status: Optional[str] = None
+    matched_by: Optional[str] = None
+    approval_status: Optional[str] = None
 
 
 class TestCaseOut(TestCaseBase):
@@ -83,6 +96,10 @@ class TestCaseOut(TestCaseBase):
 
     id: int
     outline_id: Optional[int] = None
+    scene_index: Optional[int] = None
+    match_status: Optional[str] = None
+    matched_by: Optional[str] = None
+    approval_status: Optional[str] = None
     created_by: Optional[int] = None
     created_at: datetime
     updated_at: datetime

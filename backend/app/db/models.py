@@ -159,6 +159,29 @@ class TestCaseRuleTemplate(Base):
     )
 
 
+class TestCaseSkill(Base):
+    __tablename__ = "test_case_skills"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    description = Column(String(500), nullable=True)
+    category = Column(String(50), nullable=False, default="general")
+    content = Column(Text, nullable=False)
+    is_active = Column(Boolean, default=True)
+    is_system = Column(Boolean, default=False)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    creator = relationship("User", foreign_keys=[created_by])
+
+    __table_args__ = (
+        Index("idx_test_case_skills_category", "category"),
+        Index("idx_test_case_skills_active", "is_active"),
+        Index("idx_test_case_skills_system", "is_system"),
+    )
+
+
 class TestCaseOutline(Base):
     __tablename__ = "test_case_outlines"
 
@@ -179,11 +202,20 @@ class TestCaseOutline(Base):
     use_rag = Column(Boolean, default=False)
     # 生成时使用的规则模板
     rule_template_id = Column(Integer, ForeignKey("test_case_rule_templates.id"), nullable=True)
+    # 生成时使用的测试技能 ID 列表（JSON 数组）
+    skill_ids = Column(JSON, nullable=True)
+    # 持久化解析后的大纲测试点列表
+    scenes = Column(JSON, nullable=True)
+    # 审批状态：pending_review / approved / rejected
+    approval_status = Column(String(50), default="pending_review")
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     creator = relationship("User", foreign_keys=[created_by])
+    reviewer = relationship("User", foreign_keys=[reviewed_by])
     rule_template = relationship("TestCaseRuleTemplate", foreign_keys=[rule_template_id])
     test_cases = relationship("TestCase", back_populates="outline", cascade="all, delete-orphan")
 
@@ -228,9 +260,23 @@ class TestCase(Base):
     expected_result = Column(Text, nullable=True)
     test_data = Column(Text, nullable=True)
     status = Column(String(50), default="草稿")
+    # 对应 outline.scenes 数组的下标
+    scene_index = Column(Integer, nullable=True)
+    # 匹配状态：matched / unmatched
+    match_status = Column(String(50), default="unmatched")
+    # 匹配方式：ai / manual
+    matched_by = Column(String(50), default="ai")
+    # 审批状态：pending / approved / rejected
+    approval_status = Column(String(50), default="pending")
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     outline = relationship("TestCaseOutline", back_populates="test_cases")
     creator = relationship("User", foreign_keys=[created_by])
+
+    __table_args__ = (
+        Index("idx_test_cases_outline_scene", "outline_id", "scene_index"),
+        Index("idx_test_cases_approval", "approval_status"),
+        Index("idx_test_cases_match", "match_status"),
+    )

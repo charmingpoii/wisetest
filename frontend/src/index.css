@@ -1,14 +1,44 @@
+:root {
+  --huitest-bg: #f5f7fa;
+  --huitest-surface: #ffffff;
+  --huitest-surface-elevated: #ffffff;
+  --huitest-primary: #2563eb;
+  --huitest-primary-light: #dbeafe;
+  --huitest-text: #1f2937;
+  --huitest-text-secondary: #6b7280;
+  --huitest-border: #e5e7eb;
+  --huitest-success: #22c55e;
+  --huitest-success-light: #dcfce7;
+  --huitest-warning: #f59e0b;
+  --huitest-warning-light: #fef3c7;
+  --huitest-error: #ef4444;
+  --huitest-error-light: #fee2e2;
+  --huitest-info: #2563eb;
+  --huitest-info-light: #dbeafe;
+  --huitest-radius-sm: 4px;
+  --huitest-radius-md: 8px;
+  --huitest-radius-lg: 12px;
+  --huitest-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.02);
+  --huitest-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06), 0 1px 4px rgba(0, 0, 0, 0.04);
+  --huitest-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 0, 0, 0.04);
+}
+
 * {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
 }
 
-body {
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+html {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background-color: #f0f2f5;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
+    sans-serif;
+  background-color: var(--huitest-bg);
+  color: var(--huitest-text);
 }
 
 #root {
@@ -18,6 +48,25 @@ body {
 
 .ant-layout {
   height: 100%;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.15);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.25);
 }
 
 .markdown-body {
@@ -43,7 +92,7 @@ body {
 }
 
 .chat-message-user {
-  background: #e6f7ff;
+  background: var(--huitest-info-light);
   border-radius: 12px 12px 0 12px;
   padding: 12px 16px;
   margin-bottom: 8px;
@@ -52,10 +101,57 @@ body {
 }
 
 .chat-message-assistant {
-  background: #f6ffed;
+  background: var(--huitest-success-light);
   border-radius: 12px 12px 12px 0;
   padding: 12px 16px;
   margin-bottom: 8px;
   max-width: 80%;
   align-self: flex-start;
+}
+
+.login-bg {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(-45deg, #667eea, #764ba2, #2563eb, #4f46e5);
+  background-size: 400% 400%;
+  animation: gradientShift 15s ease infinite;
+}
+
+@keyframes gradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.login-glass {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.18);
+  border-radius: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-bg {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

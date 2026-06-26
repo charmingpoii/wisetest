@@ -1,6 +1,6 @@
 from app.core.security import get_password_hash
 from app.core.config import settings
-from app.db.models import User, Role, Permission, RolePermission, Menu, Category, TestCaseRuleTemplate
+from app.db.models import User, Role, Permission, RolePermission, Menu, Category, TestCaseRuleTemplate, TestCaseSkill
 from app.core.constants import DefaultRole, PermissionAction
 from app.services.rule_template_service import validate_rule_template_content
 
@@ -46,6 +46,101 @@ def _init_system_rule_template(db):
 
     db.commit()
     print(f"[INIT] System rule template initialized/updated from {rules_path}")
+
+
+def _init_system_skills(db):
+    """初始化系统内置测试技能。"""
+    system_skills = [
+        {
+            "name": "通用测试技能",
+            "category": "general",
+            "description": "强化 Happy Path、Negative Path、Edge Cases 的识别与覆盖",
+            "content": """## 通用测试技能
+
+当场景描述较为笼统或你不确定属于哪类专项测试时，使用本技能补充以下覆盖维度：
+
+1. Happy Path：用户按正确流程完成操作，验证核心闭环和关键数据落库。
+2. Negative Path：错误输入、权限异常、业务冲突、重复提交、网络中断等。
+3. Edge Cases：空值、极长/极短、0、负数、极大数量、并发、资源占满。
+4. 状态流转：若涉及状态变更，必须覆盖核心正常流转和 1 条非法跳转。
+
+注意：不要为了覆盖而覆盖，始终遵循最小充分覆盖原则。
+""",
+        },
+        {
+            "name": "接口测试技能",
+            "category": "api",
+            "description": "针对 REST/GraphQL/RPC 接口生成更完整的接口测试用例",
+            "content": """## 接口测试技能
+
+当场景涉及 API 接口时，在通用覆盖基础上额外关注：
+
+1. HTTP 方法：GET/POST/PUT/DELETE/PATCH 是否正确，方法不支持时是否返回 405。
+2. 状态码：明确覆盖 200/201/400/401/403/404/422/500 等关键状态码。
+3. 鉴权：未携带 Token、Token 过期、Token 错误、无权限角色访问。
+4. 参数校验：缺少必填参数、参数类型错误、参数越界、特殊字符注入、超长字符串。
+5. 幂等性：若接口涉及写入，验证重复调用是否幂等（如订单创建、扣款）。
+6. 响应结构：验证 code/message/data 结构与文档一致，关键字段存在且类型正确。
+7. 超时与重试：模拟后端超时、部分失败、网络异常后的行为。
+""",
+        },
+        {
+            "name": "UI 测试技能",
+            "category": "ui",
+            "description": "针对 Web 前端页面生成更完整的 UI 交互测试用例",
+            "content": """## UI 测试技能
+
+当场景涉及前端页面或组件时，在通用覆盖基础上额外关注：
+
+1. 元素可见性：页面加载后核心元素是否正确渲染，空态、加载态、错误态是否完整。
+2. 表单校验：必填项、格式错误、长度超限、提交前实时校验、提交后服务端校验提示。
+3. 交互反馈：按钮点击后的加载状态、成功/失败提示、弹窗/抽屉开关、分页/筛选。
+4. 错误处理：网络失败、接口 500、超时、无权限时的页面表现。
+5. 响应式：不同视口下布局是否错乱，关键操作是否仍可完成。
+6. 浏览器行为：前进/后退、刷新、表单未保存离开提示。
+""",
+        },
+        {
+            "name": "权限安全测试技能",
+            "category": "security",
+            "description": "针对权限控制和安全性生成更完整的测试用例",
+            "content": """## 权限安全测试技能
+
+当场景涉及用户角色、数据隔离或敏感操作时，在通用覆盖基础上额外关注：
+
+1. 未登录访问：直接访问需要登录的页面或接口，验证是否被拦截并重定向。
+2. 越权访问：普通用户访问管理员资源；用户 A 操作用户 B 的数据。
+3. 角色切换：同一账号切换角色后，权限是否实时生效，历史会话是否安全。
+4. 敏感操作：删除、导出、修改配置等操作是否需要二次确认或额外授权。
+5. 数据隔离：列表/详情中是否只能看到自己有权限的数据。
+6. 输入安全：XSS、SQL 注入、路径遍历、命令注入等恶意输入是否被过滤。
+""",
+        },
+    ]
+
+    for skill_data in system_skills:
+        existing = db.query(TestCaseSkill).filter(
+            TestCaseSkill.name == skill_data["name"],
+            TestCaseSkill.is_system == True,
+        ).first()
+        if existing:
+            existing.description = skill_data["description"]
+            existing.content = skill_data["content"]
+            existing.category = skill_data["category"]
+            existing.is_active = True
+        else:
+            skill = TestCaseSkill(
+                name=skill_data["name"],
+                description=skill_data["description"],
+                category=skill_data["category"],
+                content=skill_data["content"],
+                is_active=True,
+                is_system=True,
+                created_by=None,
+            )
+            db.add(skill)
+    db.commit()
+    print(f"[INIT] {len(system_skills)} system test case skill(s) initialized/updated")
 
 
 def seed_data(db):
@@ -154,6 +249,19 @@ def seed_data(db):
                         ("rule_template:manage_system", "管理系统模板", PermissionAction.UPDATE),
                     ],
                 },
+                {
+                    "name": "测试技能管理",
+                    "path": "/testcases/skills",
+                    "component": "SkillManage",
+                    "icon": "ExperimentOutlined",
+                    "sort_order": 3,
+                    "permissions": [
+                        ("testcase:view", "查看测试技能", PermissionAction.VIEW),
+                        ("testcase:create", "创建测试技能", PermissionAction.CREATE),
+                        ("testcase:update", "更新测试技能", PermissionAction.UPDATE),
+                        ("testcase:delete", "删除测试技能", PermissionAction.DELETE),
+                    ],
+                },
             ],
         },
         {
@@ -257,6 +365,9 @@ def seed_data(db):
 
     # 2.7 Initialize system default rule template from file
     _init_system_rule_template(db)
+
+    # 2.8 Initialize system default test case skills
+    _init_system_skills(db)
 
     # 3. Assign permissions to roles
     all_perms = db.query(Permission).all()

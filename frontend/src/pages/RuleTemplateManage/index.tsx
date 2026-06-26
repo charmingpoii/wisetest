@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  Table, Button, Upload, Modal, Form, Input, Radio, Tag, Space, message, Dropdown, Tooltip, Drawer,
+  Button, Upload, Modal, Form, Input, Radio, Tag, Space, message, Tooltip, Drawer,
 } from 'antd';
 import {
   UploadOutlined, DeleteOutlined, EditOutlined, EyeOutlined, StarOutlined,
-  StarFilled, MoreOutlined, PlusOutlined, DownloadOutlined,
+  StarFilled, PlusOutlined, DownloadOutlined,
 } from '@ant-design/icons';
 import ReactMarkdown from 'react-markdown';
 import dayjs from 'dayjs';
@@ -13,11 +13,21 @@ import {
   getRuleTemplates, createRuleTemplate, updateRuleTemplate, deleteRuleTemplate,
   setDefaultTemplate, getMyDefaultTemplate,
 } from '@/api/ruleTemplate';
+import PageHeader from '@/components/PageHeader';
+import DataTable from '@/components/DataTable';
+import ActionButtonGroup from '@/components/ActionButtonGroup';
+import StatusTag from '@/components/StatusTag';
 
 const visibilityMap: Record<string, { text: string; color: string; desc: string }> = {
-  system: { text: '系统', color: 'red', desc: '系统内置，所有用户可用，仅管理员可管理' },
-  public: { text: '公开', color: 'green', desc: '所有用户可见可用，上传者和管理员可管理' },
-  private: { text: '私有', color: 'blue', desc: '仅上传者自己可见可用' },
+  system: { text: '系统', color: 'processing', desc: '系统内置，所有用户可用，仅管理员可管理' },
+  public: { text: '公开', color: 'success', desc: '所有用户可见可用，上传者和管理员可管理' },
+  private: { text: '私有', color: 'default', desc: '仅上传者自己可见可用' },
+};
+
+const visibilityMapping: Record<string, { text: string; color: string }> = {
+  system: { text: '系统', color: 'processing' },
+  public: { text: '公开', color: 'success' },
+  private: { text: '私有', color: 'default' },
 };
 
 const SAMPLE_DOWNLOAD_URL = '/api/rule-templates/sample';
@@ -55,10 +65,7 @@ export default function RuleTemplateManage() {
     try {
       const res = await getRuleTemplates({ scope: 'all', limit: 100 });
       const items = res.items || [];
-      // 无管理系统模板权限的用户过滤掉 system 模板
-      setTemplates(
-        canManageSystem ? items : items.filter((t: any) => t.visibility !== 'system')
-      );
+      setTemplates(canManageSystem ? items : items.filter((t: any) => t.visibility !== 'system'));
     } catch (e: any) {
       message.error(e?.response?.data?.detail || '获取模板列表失败');
     } finally {
@@ -195,7 +202,6 @@ export default function RuleTemplateManage() {
     setPreviewVisible(true);
   };
 
-  // Drawer 拖拽调整宽度
   const startResize = (e: React.MouseEvent) => {
     drawerResizeRef.current = {
       startX: e.clientX,
@@ -209,7 +215,6 @@ export default function RuleTemplateManage() {
   const handleResize = (e: MouseEvent) => {
     const { startX, startWidth, isResizing } = drawerResizeRef.current;
     if (!isResizing) return;
-    // 从右侧向左拖拽，减小宽度；向右拖拽，增加宽度
     const delta = startX - e.clientX;
     const newWidth = Math.min(
       Math.max(startWidth + delta, DRAWER_MIN_WIDTH),
@@ -252,7 +257,7 @@ export default function RuleTemplateManage() {
       render: (text: string, record: any) => (
         <Space>
           {text}
-          {record.id === defaultTemplateId && <Tag color="orange">默认</Tag>}
+          {record.id === defaultTemplateId && <Tag color="warning">默认</Tag>}
         </Space>
       ),
     },
@@ -265,14 +270,11 @@ export default function RuleTemplateManage() {
       dataIndex: 'visibility',
       key: 'visibility',
       width: 110,
-      render: (v: string) => {
-        const cfg = visibilityMap[v] || { text: v, color: 'default', desc: '' };
-        return (
-          <Tooltip title={cfg.desc}>
-            <Tag color={cfg.color}>{cfg.text}</Tag>
-          </Tooltip>
-        );
-      },
+      render: (v: string) => (
+        <Tooltip title={visibilityMap[v]?.desc}>
+          <StatusTag status={v} mapping={visibilityMapping} />
+        </Tooltip>
+      ),
     },
     {
       title: '描述',
@@ -297,70 +299,68 @@ export default function RuleTemplateManage() {
     {
       title: '操作',
       key: 'action',
-      width: 220,
-      render: (_: any, record: any) => (
-        <Space>
-          <Button
-            type="text"
-            size="small"
-            icon={<EyeOutlined />}
-            onClick={() => handlePreview(record)}
-          >
-            在线预览
-          </Button>
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: 'default',
-                  label: record.id === defaultTemplateId ? '取消默认' : '设为默认',
-                  icon: record.id === defaultTemplateId ? <StarFilled /> : <StarOutlined />,
-                  onClick: () =>
-                    handleSetDefault(record.id === defaultTemplateId ? null : record.id),
-                  disabled: record.visibility === 'system' && !canManageSystem,
-                },
-                canEditRecord(record) && {
-                  key: 'edit',
-                  label: '编辑',
-                  icon: <EditOutlined />,
-                  onClick: () => handleOpenEdit(record),
-                },
-                canDeleteRecord(record) && {
-                  key: 'delete',
-                  label: '删除',
-                  icon: <DeleteOutlined />,
-                  danger: true,
-                  onClick: () => handleDelete(record),
-                },
-              ].filter(Boolean) as any,
-            }}
-          >
-            <Button type="text" size="small" icon={<MoreOutlined />}>
-              更多
-            </Button>
-          </Dropdown>
-        </Space>
-      ),
+      width: 160,
+      render: (_: any, record: any) => {
+        const isDefault = record.id === defaultTemplateId;
+        return (
+          <ActionButtonGroup
+            actions={[
+              {
+                key: 'preview',
+                icon: <EyeOutlined />,
+                label: '在线预览',
+                onClick: () => handlePreview(record),
+              },
+            ]}
+            moreActions={[
+              {
+                key: 'default',
+                icon: isDefault ? <StarFilled /> : <StarOutlined />,
+                label: isDefault ? '取消默认' : '设为默认',
+                onClick: () => handleSetDefault(isDefault ? null : record.id),
+                disabled: record.visibility === 'system' && !canManageSystem,
+              },
+              canEditRecord(record) && {
+                key: 'edit',
+                icon: <EditOutlined />,
+                label: '编辑',
+                onClick: () => handleOpenEdit(record),
+              },
+              canDeleteRecord(record) && {
+                key: 'delete',
+                icon: <DeleteOutlined />,
+                label: '删除',
+                danger: true,
+                confirmTitle: '确认删除',
+                confirmDescription: '删除后该模板将不再可用，已生成的记录不受影响。确定删除吗？',
+                onClick: () => handleDelete(record),
+              },
+            ].filter(Boolean) as any}
+          />
+        );
+      },
     },
   ];
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2>规则模板管理</h2>
-        <Space>
-          <Button icon={<DownloadOutlined />} onClick={handleDownloadSample}>
-            下载标准模板
-          </Button>
-          {hasPermission('testcase:create') && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={handleOpenCreate}>
-              上传规则模板
+      <PageHeader
+        title="规则模板管理"
+        extra={
+          <Space>
+            <Button icon={<DownloadOutlined />} onClick={handleDownloadSample}>
+              下载标准模板
             </Button>
-          )}
-        </Space>
-      </div>
+            {hasPermission('testcase:create') && (
+              <Button type="primary" icon={<PlusOutlined />} onClick={handleOpenCreate}>
+                上传规则模板
+              </Button>
+            )}
+          </Space>
+        }
+      />
 
-      <Table
+      <DataTable
         rowKey="id"
         columns={columns}
         dataSource={templates}
@@ -405,7 +405,7 @@ export default function RuleTemplateManage() {
               <Radio.Button value="public">公开</Radio.Button>
               {canManageSystem && <Radio.Button value="system">系统</Radio.Button>}
             </Radio.Group>
-            <div style={{ marginTop: 4, color: '#888', fontSize: 12 }}>
+            <div style={{ marginTop: 4, color: '#6b7280', fontSize: 12 }}>
               私有：仅自己可见可用；公开：所有用户可见可用
               {canManageSystem && '；系统：所有用户可用，仅具备管理系统模板权限者可管理'}
             </div>

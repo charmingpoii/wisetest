@@ -10,6 +10,7 @@ const UserManage = lazy(() => import('@/pages/UserManage'));
 const RoleManage = lazy(() => import('@/pages/RoleManage'));
 const TestCaseManage = lazy(() => import('@/pages/TestCaseManage'));
 const RuleTemplateManage = lazy(() => import('@/pages/RuleTemplateManage'));
+const SkillManage = lazy(() => import('@/pages/SkillManage'));
 const AuditLogManage = lazy(() => import('@/pages/AuditLogManage'));
 
 export interface RouteConfig {
@@ -66,6 +67,12 @@ export const privateRoutes: RouteConfig[] = [
     path: '/testcases/rule-templates',
     element: <RuleTemplateManage />,
     title: '规则模板管理',
+    permission: 'testcase:view',
+  },
+  {
+    path: '/testcases/skills',
+    element: <SkillManage />,
+    title: '测试技能管理',
     permission: 'testcase:view',
   },
   {

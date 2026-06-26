@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { UserOutlined, LockOutlined } from '@ant-design/icons';
 import { useAuthStore } from '@/stores/authStore';
 import { login } from '@/api/auth';
+import BrandLogo from '@/components/BrandLogo';
 
 const { Title, Text } = Typography;
 
@@ -29,20 +30,16 @@ export default function LoginPage() {
   };
 
   return (
-    <div
-      style={{
-        height: '100vh',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)',
-      }}
-    >
-      <Card style={{ width: 420, borderRadius: 16, boxShadow: '0 8px 32px rgba(0,0,0,0.2)' }}>
+    <div className="login-bg">
+      <Card className="login-glass" style={{ width: 420 }}>
         <Space direction="vertical" align="center" style={{ width: '100%', marginBottom: 24 }}>
-          <Title level={3} style={{ margin: 0 }}>🧪 智能测试平台</Title>
-          <Text type="secondary">智能测试平台</Text>
+          <BrandLogo size={40} color="#2563eb" />
+          <Title level={3} style={{ margin: '12px 0 0', color: '#1f2937' }}>
+            智能测试平台
+          </Title>
+          <Text type="secondary">慧测中心 - 登录</Text>
         </Space>
+
         <Form name="login" onFinish={onFinish} autoComplete="off" size="large">
           <Form.Item
             name="username"
@@ -57,12 +54,13 @@ export default function LoginPage() {
             <Input.Password prefix={<LockOutlined />} placeholder="密码" />
           </Form.Item>
           <Form.Item>
-            <Button type="primary" htmlType="submit" block loading={loading}>
+            <Button type="primary" htmlType="submit" block loading={loading} size="large">
               登录
             </Button>
           </Form.Item>
         </Form>
-        <Text type="secondary" style={{ display: 'block', textAlign: 'center' }}>
+
+        <Text type="secondary" style={{ display: 'block', textAlign: 'center', fontSize: 12 }}>
           默认账号: admin / 密码: admin123
         </Text>
       </Card>

@@ -1,11 +1,11 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Table, Button, Upload, message, Tag, Space, Modal, Spin, Dropdown,
-  Input, Radio, Form, TreeSelect, Select,
+  Table, Button, Upload, message, Tag, Modal, Spin,
+  Input, Radio, Form, TreeSelect, Select, Progress,
 } from 'antd';
 import {
   UploadOutlined, DeleteOutlined, ReloadOutlined, DownloadOutlined,
-  EyeOutlined, MoreOutlined, PlusOutlined,
+  EyeOutlined, PlusOutlined, SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useAuthStore } from '@/stores/authStore';
@@ -15,6 +15,12 @@ import {
 } from '@/api/testcase';
 import { getCategoryTree } from '@/api/document';
 import { getRuleTemplates, getMyDefaultTemplate } from '@/api/ruleTemplate';
+import { getSkills } from '@/api/skill';
+import TestCaseReviewDrawer from '@/pages/TestCaseReview';
+import PageHeader from '@/components/PageHeader';
+import DataTable from '@/components/DataTable';
+import ActionButtonGroup from '@/components/ActionButtonGroup';
+import StatusTag from '@/components/StatusTag';
 
 const outlineStatusMap: Record<string, { text: string; color: string }> = {
   pending: { text: '等待中', color: 'default' },
@@ -50,13 +56,20 @@ export default function TestCaseManage() {
   const [ruleTemplates, setRuleTemplates] = useState<any[]>([]);
   const [selectedRuleTemplateId, setSelectedRuleTemplateId] = useState<number | null>(null);
   const [defaultTemplateId, setDefaultTemplateId] = useState<number | null>(null);
+  const [skills, setSkills] = useState<any[]>([]);
+  const [selectedSkillIds, setSelectedSkillIds] = useState<number[]>([]);
   const [form] = Form.useForm();
 
   // 重新生成 Modal 状态
   const [regenerateModalVisible, setRegenerateModalVisible] = useState(false);
   const [regeneratingId, setRegeneratingId] = useState<number | null>(null);
   const [regenerateTemplateId, setRegenerateTemplateId] = useState<number | null>(null);
+  const [regenerateSkillIds, setRegenerateSkillIds] = useState<number[]>([]);
   const [regenerating, setRegenerating] = useState(false);
+
+  const [reviewDrawerVisible, setReviewDrawerVisible] = useState(false);
+  const [reviewOutlineId, setReviewOutlineId] = useState<number | null>(null);
+  const [reviewOutlineTitle, setReviewOutlineTitle] = useState('');
 
   const { hasPermission } = useAuthStore();
 
@@ -109,17 +122,29 @@ export default function TestCaseManage() {
     }
   }, []);
 
+  // 加载测试技能列表
+  const loadSkills = useCallback(async () => {
+    try {
+      const res = await getSkills({ include_inactive: false, limit: 100 });
+      setSkills(res.items || []);
+    } catch (e) {
+      console.error('加载测试技能失败', e);
+    }
+  }, []);
+
   useEffect(() => {
     if (createModalVisible) {
       loadRuleTemplates();
+      loadSkills();
     }
-  }, [createModalVisible, loadRuleTemplates]);
+  }, [createModalVisible, loadRuleTemplates, loadSkills]);
 
   useEffect(() => {
     if (regenerateModalVisible) {
       loadRuleTemplates();
+      loadSkills();
     }
-  }, [regenerateModalVisible, loadRuleTemplates]);
+  }, [regenerateModalVisible, loadRuleTemplates, loadSkills]);
 
   const convertCategoryToTreeNode = (cat: any): any => ({
     title: cat.name,
@@ -135,6 +160,7 @@ export default function TestCaseManage() {
     setInputMode('mixed');
     setSelectedCategoryIds([]);
     setSelectedRuleTemplateId(defaultTemplateId);
+    setSelectedSkillIds([]);
     form.resetFields();
   };
 
@@ -169,6 +195,7 @@ export default function TestCaseManage() {
         supplement: inputMode === 'file_only' ? undefined : supplement.trim(),
         categoryIds: selectedCategoryIds.length > 0 ? selectedCategoryIds : undefined,
         ruleTemplateId: selectedRuleTemplateId,
+        skillIds: selectedSkillIds.length > 0 ? selectedSkillIds : undefined,
       });
       message.success('创建成功，正在生成测试用例');
       setCreateModalVisible(false);
@@ -194,6 +221,7 @@ export default function TestCaseManage() {
   const handleRegenerate = (record: any) => {
     setRegeneratingId(record.id);
     setRegenerateTemplateId(record.rule_template_id || defaultTemplateId);
+    setRegenerateSkillIds(record.skill_ids || []);
     setRegenerateModalVisible(true);
   };
 
@@ -201,7 +229,7 @@ export default function TestCaseManage() {
     if (!regeneratingId) return;
     setRegenerating(true);
     try {
-      await regenerateOutline(regeneratingId, regenerateTemplateId);
+      await regenerateOutline(regeneratingId, regenerateTemplateId, regenerateSkillIds);
       message.success('正在重新生成');
       setRegenerateModalVisible(false);
       setRegeneratingId(null);
@@ -268,6 +296,16 @@ export default function TestCaseManage() {
     await fetchPreviewPage(record.id, 1, 10);
   };
 
+  const handleOpenReview = (record: any) => {
+    if (record.status !== 'completed') {
+      message.warning('生成尚未完成，无法审批');
+      return;
+    }
+    setReviewOutlineId(record.id);
+    setReviewOutlineTitle(record.title);
+    setReviewDrawerVisible(true);
+  };
+
   const columns = [
     { title: '标题', dataIndex: 'title', key: 'title', ellipsis: true },
     {
@@ -275,21 +313,27 @@ export default function TestCaseManage() {
       dataIndex: 'status',
       key: 'status',
       width: 100,
-      render: (t: string) => {
-        const s = outlineStatusMap[t] || { text: t, color: 'default' };
-        return <Tag color={s.color}>{s.text}</Tag>;
-      },
+      render: (t: string) => <StatusTag status={t} mapping={outlineStatusMap} />,
     },
     {
       title: '进度',
       key: 'progress',
-      width: 120,
-      render: (_: any, record: any) => (
-        <span>
-          {record.generated_count}/{record.total_scenes}
-          {record.status === 'generating' && <Spin size="small" style={{ marginLeft: 8 }} />}
-        </span>
-      ),
+      width: 160,
+      render: (_: any, record: any) => {
+        const percent = record.total_scenes
+          ? Math.round((record.generated_count / record.total_scenes) * 100)
+          : 0;
+        return (
+          <div style={{ minWidth: 120 }}>
+            <Progress
+              percent={percent}
+              size="small"
+              status={record.status === 'failed' ? 'exception' : 'active'}
+              format={() => `${record.generated_count}/${record.total_scenes}`}
+            />
+          </div>
+        );
+      },
     },
     {
       title: '生成结果',
@@ -323,76 +367,69 @@ export default function TestCaseManage() {
     {
       title: '操作',
       key: 'action',
-      width: 280,
-      render: (_: any, record: any) => (
-        <Space>
-          <Button
-            type="text"
-            size="small"
-            icon={<EyeOutlined />}
-            onClick={() => handlePreview(record)}
-            disabled={record.status !== 'completed'}
-          >
-            预览
-          </Button>
-          <Button
-            type="text"
-            size="small"
-            icon={<DownloadOutlined />}
-            onClick={() => handleDownload(record)}
-            disabled={record.status !== 'completed'}
-          >
-            下载
-          </Button>
-          <Dropdown
-            menu={{
-              items: [
-                hasPermission('testcase:create') && {
-                  key: 'regenerate',
-                  label: '重新生成',
-                  icon: <ReloadOutlined />,
-                  onClick: () => handleRegenerate(record),
-                },
-                hasPermission('testcase:delete') && {
-                  key: 'delete',
-                  label: '删除',
-                  icon: <DeleteOutlined />,
-                  danger: true,
-                  onClick: () => {
-                    Modal.confirm({
-                      title: '确认删除?',
-                      content: `确定删除大纲 "${record.title}" 吗？`,
-                      okText: '确认',
-                      okType: 'danger',
-                      cancelText: '取消',
-                      onOk: () => handleDelete(record.id),
-                    });
-                  },
-                },
-              ].filter(Boolean) as any,
-            }}
-          >
-            <Button type="text" size="small" icon={<MoreOutlined />}>
-              更多
-            </Button>
-          </Dropdown>
-        </Space>
-      ),
+      width: 200,
+      render: (_: any, record: any) => {
+        const actions = [
+          {
+            key: 'preview',
+            icon: <EyeOutlined />,
+            label: '预览',
+            onClick: () => handlePreview(record),
+            disabled: record.status !== 'completed',
+          },
+          {
+            key: 'download',
+            icon: <DownloadOutlined />,
+            label: '下载',
+            onClick: () => handleDownload(record),
+            disabled: record.status !== 'completed',
+          },
+          {
+            key: 'review',
+            icon: <SafetyCertificateOutlined />,
+            label: '审批',
+            onClick: () => handleOpenReview(record),
+            disabled: record.status !== 'completed',
+          },
+        ];
+        const moreActions = [
+          hasPermission('testcase:create') && {
+            key: 'regenerate',
+            icon: <ReloadOutlined />,
+            label: '重新生成',
+            onClick: () => handleRegenerate(record),
+          },
+          hasPermission('testcase:delete') && {
+            key: 'delete',
+            icon: <DeleteOutlined />,
+            label: '删除',
+            danger: true,
+            confirmTitle: '确认删除?',
+            confirmDescription: `确定删除大纲 "${record.title}" 吗？`,
+            onClick: () => handleDelete(record.id),
+          },
+        ].filter(Boolean) as any;
+
+        return <ActionButtonGroup actions={actions} moreActions={moreActions} />;
+      },
     },
   ];
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-        <h2>测试用例生成</h2>
-        {hasPermission('testcase:create') && (
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateModalVisible(true)}>
-            生成测试用例
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title="测试用例生成"
+        subtitle="管理测试大纲与生成结果"
+        extra={
+          hasPermission('testcase:create') && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateModalVisible(true)}>
+              生成测试用例
+            </Button>
+          )
+        }
+      />
 
-      <Table
+      <DataTable
         rowKey="id"
         columns={columns}
         dataSource={outlines}
@@ -472,6 +509,24 @@ export default function TestCaseManage() {
             </div>
           </Form.Item>
 
+          <Form.Item label="测试技能">
+            <Select
+              mode="multiple"
+              placeholder="选择测试技能（可选，可多选）"
+              value={selectedSkillIds}
+              onChange={(val) => setSelectedSkillIds(val as number[])}
+              allowClear
+              loading={skills.length === 0}
+              options={skills.map((s) => ({
+                label: `${s.name} [${s.category}]`,
+                value: s.id,
+              }))}
+            />
+            <div style={{ marginTop: 4, color: '#888', fontSize: 12 }}>
+              选择专项技能后，系统会在基础规则之上叠加对应场景的生成策略
+            </div>
+          </Form.Item>
+
           {(inputMode === 'file_only' || inputMode === 'mixed') && (
             <Form.Item label="上传大纲文件" required>
               <Upload
@@ -543,6 +598,21 @@ export default function TestCaseManage() {
               }))}
             />
           </Form.Item>
+
+          <Form.Item label="测试技能（可选）">
+            <Select
+              mode="multiple"
+              placeholder="选择测试技能，留空则沿用原技能"
+              value={regenerateSkillIds}
+              onChange={(val) => setRegenerateSkillIds(val as number[])}
+              allowClear
+              loading={skills.length === 0}
+              options={skills.map((s) => ({
+                label: `${s.name} [${s.category}]`,
+                value: s.id,
+              }))}
+            />
+          </Form.Item>
         </Form>
       </Modal>
 
@@ -581,6 +651,18 @@ export default function TestCaseManage() {
           />
         )}
       </Modal>
+      <TestCaseReviewDrawer
+        outlineId={reviewOutlineId}
+        outlineTitle={reviewOutlineTitle}
+        visible={reviewDrawerVisible}
+        onClose={() => {
+          setReviewDrawerVisible(false);
+          setReviewOutlineId(null);
+        }}
+        onFinished={() => {
+          fetchOutlines();
+        }}
+      />
     </div>
   );
 }

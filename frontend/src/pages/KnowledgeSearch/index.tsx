@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Input, Button, List, Card, Tag, Spin, Empty, Typography, Space } from 'antd';
+import { Input, Button, List, Card, Tag, Spin, Empty, Typography } from 'antd';
 import { SearchOutlined, FileTextOutlined, ClearOutlined } from '@ant-design/icons';
 import { searchKnowledge } from '@/api/rag';
 import { useKnowledgeSearchStore } from '@/stores/knowledgeSearchStore';
+import PageHeader from '@/components/PageHeader';
 
 const { Text, Paragraph } = Typography;
 
@@ -10,12 +11,10 @@ function escapeRegex(str: string) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** 提取有效查询关键词（长度>=2） */
 function extractKeywords(query: string): string[] {
   return query.split(/\s+/).filter((k) => k.trim().length >= 2);
 }
 
-/** 检查文本中是否包含任一查询关键词 */
 function containsKeyword(text: string, keyword: string): boolean {
   const keywords = extractKeywords(keyword);
   if (keywords.length === 0) return true;
@@ -37,7 +36,7 @@ function HighlightText({ text, keyword }: { text: string; keyword: string }) {
           <mark
             key={i}
             style={{
-              background: '#ffe58f',
+              background: 'var(--huitest-warning-light)',
               padding: '0 2px',
               borderRadius: 2,
               fontWeight: 600,
@@ -81,16 +80,16 @@ export default function KnowledgeSearch() {
     }
   };
 
-  // 过滤掉内容中不包含任何查询关键词的结果
   const filteredResults = store.results.filter((item) =>
     containsKeyword(item.content, store.currentQuery)
   );
 
   return (
     <div>
-      <h2 style={{ marginBottom: 16 }}>智能检索</h2>
+      <PageHeader title="智能检索" subtitle="基于知识库语义检索相关文档片段" />
+
       <Card style={{ marginBottom: 24 }}>
-        <Space>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <Input.Search
             placeholder="输入问题或关键词，检索平台知识..."
             enterButton={<Button type="primary" icon={<SearchOutlined />}>检索</Button>}
@@ -99,14 +98,14 @@ export default function KnowledgeSearch() {
             onChange={(e) => store.setQuery(e.target.value)}
             onSearch={handleSearch}
             loading={loading}
-            style={{ width: 500 }}
+            style={{ width: 500, maxWidth: '100%' }}
           />
           {store.searched && (
             <Button icon={<ClearOutlined />} onClick={() => store.clear()}>
               清空
             </Button>
           )}
-        </Space>
+        </div>
       </Card>
 
       {loading && (
@@ -133,12 +132,12 @@ export default function KnowledgeSearch() {
             renderItem={(item, index) => (
               <List.Item>
                 <Card style={{ width: '100%' }} bodyStyle={{ padding: 16 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                    <Space>
-                      <FileTextOutlined />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <FileTextOutlined style={{ color: 'var(--huitest-primary)' }} />
                       <Text strong>{item.document_name || '未知文档'}</Text>
-                      {item.category_name && <Tag>📁 {item.category_name}</Tag>}
-                    </Space>
+                      {item.category_name && <Tag>{item.category_name}</Tag>}
+                    </div>
                     <RelevanceTag score={item.score} />
                   </div>
                   <Paragraph
@@ -147,7 +146,12 @@ export default function KnowledgeSearch() {
                         ? false
                         : { rows: 4, expandable: true, symbol: '展开' }
                     }
-                    style={{ marginBottom: 0, background: '#f6f8fa', padding: 12, borderRadius: 6 }}
+                    style={{
+                      marginBottom: 0,
+                      background: 'var(--huitest-bg)',
+                      padding: 12,
+                      borderRadius: 8,
+                    }}
                   >
                     <HighlightText text={item.content} keyword={store.currentQuery} />
                   </Paragraph>

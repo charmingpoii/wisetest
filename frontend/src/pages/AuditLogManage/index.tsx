@@ -1,17 +1,20 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Table, Card, Space, Select, DatePicker, Button, Tag, message,
+  Card, Select, DatePicker, Button, message,
 } from 'antd';
 import dayjs from 'dayjs';
 import { ReloadOutlined, SearchOutlined } from '@ant-design/icons';
 import { getAuditLogs } from '@/api/audit';
+import PageHeader from '@/components/PageHeader';
+import DataTable from '@/components/DataTable';
+import StatusTag from '@/components/StatusTag';
 
 const { RangePicker } = DatePicker;
 
-const actionMap: Record<string, { text: string; color: string }> = {
-  create: { text: '创建', color: 'green' },
-  update: { text: '更新', color: 'blue' },
-  delete: { text: '删除', color: 'red' },
+const actionMapping: Record<string, { text: string; color: string }> = {
+  create: { text: '创建', color: 'success' },
+  update: { text: '更新', color: 'processing' },
+  delete: { text: '删除', color: 'error' },
 };
 
 const resourceTypeMap: Record<string, string> = {
@@ -88,10 +91,7 @@ export default function AuditLogManage() {
       title: '操作类型',
       dataIndex: 'action',
       width: 90,
-      render: (v: string) => {
-        const cfg = actionMap[v] || { text: v, color: 'default' };
-        return <Tag color={cfg.color}>{cfg.text}</Tag>;
-      },
+      render: (v: string) => <StatusTag status={v} mapping={actionMapping} />,
     },
     {
       title: '资源类型',
@@ -121,10 +121,10 @@ export default function AuditLogManage() {
 
   return (
     <div>
-      <h2 style={{ marginBottom: 16 }}>审计日志</h2>
+      <PageHeader title="审计日志" />
 
       <Card style={{ marginBottom: 16 }}>
-        <Space wrap>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <Select
             placeholder="操作类型"
             allowClear
@@ -161,10 +161,10 @@ export default function AuditLogManage() {
           <Button icon={<ReloadOutlined />} onClick={handleReset}>
             重置
           </Button>
-        </Space>
+        </div>
       </Card>
 
-      <Table
+      <DataTable
         rowKey="id"
         columns={columns}
         dataSource={logs}

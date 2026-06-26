@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Table, Button, Modal, Form, Input, Tag, Space,
-  Popconfirm, message, Card, Tree,
+  Button, Modal, Form, Input, Tree, message,
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, SafetyOutlined,
@@ -11,6 +10,14 @@ import {
   getRoles, createRole, updateRole, deleteRole,
   getPermissions, assignRolePermissions,
 } from '@/api/role';
+import PageHeader from '@/components/PageHeader';
+import DataTable from '@/components/DataTable';
+import ActionButtonGroup from '@/components/ActionButtonGroup';
+import StatusTag from '@/components/StatusTag';
+
+const systemMapping: Record<string, { text: string; color: string }> = {
+  true: { text: '系统', color: 'processing' },
+};
 
 export default function RoleManage() {
   const [data, setData] = useState<any[]>([]);
@@ -104,7 +111,6 @@ export default function RoleManage() {
     }
   };
 
-  // Group permissions by menu name
   const permTreeData = (() => {
     const menuMap = new Map<number, any>();
     const noMenu: any[] = [];
@@ -118,7 +124,7 @@ export default function RoleManage() {
             children: [],
           });
         }
-        menuMap.get(p.menu_id).children.push({
+        menuMap.get(p.menu_id)!.children.push({
           title: p.name,
           value: p.id,
           key: p.id,
@@ -141,7 +147,7 @@ export default function RoleManage() {
       title: '系统角色',
       dataIndex: 'is_system',
       key: 'is_system',
-      render: (v: boolean) => v && <Tag color="red">系统</Tag>,
+      render: (v: boolean) => (v ? <StatusTag status="true" mapping={systemMapping} /> : null),
     },
     {
       title: '权限数量',
@@ -151,36 +157,53 @@ export default function RoleManage() {
     {
       title: '操作',
       key: 'action',
+      width: 180,
       render: (_: any, record: any) => (
-        <Space>
-          {hasPermission('role:update') && (
-            <Button size="small" icon={<EditOutlined />} onClick={() => handleEdit(record)}>编辑</Button>
-          )}
-          {hasPermission('role:update') && (
-            <Button size="small" icon={<SafetyOutlined />} onClick={() => handleAssignPermissions(record)}>权限</Button>
-          )}
-          {hasPermission('role:delete') && !record.is_system && (
-            <Popconfirm title="确认删除?" onConfirm={() => handleDelete(record.id)}>
-              <Button size="small" danger icon={<DeleteOutlined />}>删除</Button>
-            </Popconfirm>
-          )}
-        </Space>
+        <ActionButtonGroup
+          actions={[
+            hasPermission('role:update') && {
+              key: 'edit',
+              icon: <EditOutlined />,
+              label: '编辑',
+              onClick: () => handleEdit(record),
+              disabled: record.is_system,
+            },
+          ].filter(Boolean) as any}
+          moreActions={[
+            hasPermission('role:update') && {
+              key: 'perm',
+              icon: <SafetyOutlined />,
+              label: '权限',
+              onClick: () => handleAssignPermissions(record),
+            },
+            hasPermission('role:delete') && !record.is_system && {
+              key: 'delete',
+              icon: <DeleteOutlined />,
+              label: '删除',
+              danger: true,
+              confirmTitle: '确认删除?',
+              onClick: () => handleDelete(record.id),
+            },
+          ].filter(Boolean) as any}
+        />
       ),
     },
   ];
 
   return (
     <div>
-      <h2 style={{ marginBottom: 16 }}>角色权限管理</h2>
-      <Card style={{ marginBottom: 16 }}>
-        <Space>
-          {hasPermission('role:create') && (
-            <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>新建角色</Button>
-          )}
-        </Space>
-      </Card>
+      <PageHeader
+        title="角色权限管理"
+        extra={
+          hasPermission('role:create') && (
+            <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
+              新建角色
+            </Button>
+          )
+        }
+      />
 
-      <Table rowKey="id" columns={columns} dataSource={data} loading={loading} />
+      <DataTable rowKey="id" columns={columns} dataSource={data} loading={loading} />
 
       <Modal title={editing ? '编辑角色' : '新建角色'} open={modalVisible} onOk={handleSubmit} onCancel={() => setModalVisible(false)}>
         <Form form={form} layout="vertical">

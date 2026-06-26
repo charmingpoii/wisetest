@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Table, Button, Upload, message, Tag, Space, Popconfirm, Progress,
+  Button, Upload, message, Tag, Progress,
   Input, Card, Tree, Modal, Form, TreeSelect,
 } from 'antd';
 import {
@@ -12,6 +12,17 @@ import {
   getDocuments, uploadDocument, deleteDocument, reindexDocument,
   updateDocumentCategory, getCategoryTree, createCategory, updateCategory, deleteCategory,
 } from '@/api/document';
+import PageHeader from '@/components/PageHeader';
+import DataTable from '@/components/DataTable';
+import ActionButtonGroup from '@/components/ActionButtonGroup';
+import StatusTag from '@/components/StatusTag';
+
+const docStatusMap: Record<string, { text: string; color: string }> = {
+  pending: { text: '待处理', color: 'warning' },
+  processing: { text: '处理中', color: 'processing' },
+  completed: { text: '已完成', color: 'success' },
+  failed: { text: '失败', color: 'error' },
+};
 
 export default function DocumentManage() {
   const [data, setData] = useState<any[]>([]);
@@ -47,7 +58,6 @@ export default function DocumentManage() {
   const fetchCategories = async () => {
     try {
       const res = await getCategoryTree();
-      // 兼容直接返回数组或包装格式 { code, data }
       const tree = Array.isArray(res) ? res : res?.data || [];
       setCategoryTree(tree);
     } catch (e: any) {
@@ -64,7 +74,6 @@ export default function DocumentManage() {
   }, []);
 
   const handleUpload = async (file: File) => {
-    // 与后端 MAX_UPLOAD_SIZE / nginx client_max_body_size 保持一致，超限直接拦截并给出明确提示
     const MAX_UPLOAD_MB = 5;
     if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
       message.error(`文件大小超过 ${MAX_UPLOAD_MB}MB 限制，请压缩或拆分后再上传`);
@@ -154,7 +163,7 @@ export default function DocumentManage() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
           <span>{n.name}</span>
           {hasPermission('document:update') && (
-            <Space size={4} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', gap: 2 }} onClick={(e) => e.stopPropagation()}>
               <Button
                 type="text"
                 size="small"
@@ -178,10 +187,15 @@ export default function DocumentManage() {
                   setCatModalVisible(true);
                 }}
               />
-              <Popconfirm title="确认删除?" onConfirm={() => handleDeleteCategory(n.id)}>
-                <Button type="text" size="small" danger icon={<DeleteOutlined />} title="删除" />
-              </Popconfirm>
-            </Space>
+              <Button
+                type="text"
+                size="small"
+                danger
+                icon={<DeleteOutlined />}
+                title="删除"
+                onClick={() => handleDeleteCategory(n.id)}
+              />
+            </div>
           )}
         </div>
       ),
@@ -191,7 +205,6 @@ export default function DocumentManage() {
     }));
   };
 
-  // 将分类树转换为 TreeSelect 可用格式，编辑时禁用当前节点及其子节点
   const buildSelectTreeData = (nodes: any[], disabledIds?: Set<number>): any[] => {
     if (!Array.isArray(nodes)) return [];
     return nodes.map((n) => ({
@@ -232,7 +245,6 @@ export default function DocumentManage() {
 
   const moveSelectTreeData = buildSelectTreeData(categoryTree);
 
-  // 按名称过滤分类树，保留命中节点的父级路径
   const filterTreeNodes = (nodes: any[], search: string): any[] => {
     if (!search.trim()) return nodes;
     const lower = search.toLowerCase();
@@ -289,21 +301,7 @@ export default function DocumentManage() {
       dataIndex: 'status',
       key: 'status',
       width: 100,
-      render: (s: string) => {
-        const colorMap: Record<string, string> = {
-          pending: 'default',
-          processing: 'processing',
-          completed: 'success',
-          failed: 'error',
-        };
-        const textMap: Record<string, string> = {
-          pending: '待处理',
-          processing: '处理中',
-          completed: '已完成',
-          failed: '失败',
-        };
-        return <Tag color={colorMap[s]}>{textMap[s] || s}</Tag>;
-      },
+      render: (s: string) => <StatusTag status={s} mapping={docStatusMap} />,
     },
     {
       title: '分块数',
@@ -314,49 +312,44 @@ export default function DocumentManage() {
     {
       title: '操作',
       key: 'action',
-      width: 260,
+      width: 180,
       render: (_: any, record: any) => (
-        <Space>
-          {hasPermission('document:update') && (
-            <>
-              <Button
-                size="small"
-                icon={<ReloadOutlined />}
-                onClick={() => handleReindex(record.id)}
-                disabled={record.status === 'processing'}
-              >
-                重新索引
-              </Button>
-              <Button
-                size="small"
-                onClick={() => {
-                  setMovingDocId(record.id);
-                  moveForm.setFieldsValue({ category_id: record.category_id });
-                  setMoveModalVisible(true);
-                }}
-              >
-                移动
-              </Button>
-            </>
-          )}
-          {hasPermission('document:delete') && (
-            <Popconfirm
-              title="确认删除?"
-              onConfirm={() => handleDelete(record.id)}
-            >
-              <Button size="small" danger icon={<DeleteOutlined />}>
-                删除
-              </Button>
-            </Popconfirm>
-          )}
-        </Space>
+        <ActionButtonGroup
+          actions={[
+            hasPermission('document:update') && {
+              key: 'reindex',
+              icon: <ReloadOutlined />,
+              label: '重新索引',
+              onClick: () => handleReindex(record.id),
+              disabled: record.status === 'processing',
+            },
+          ].filter(Boolean) as any}
+          moreActions={[
+            hasPermission('document:update') && {
+              key: 'move',
+              label: '移动',
+              onClick: () => {
+                setMovingDocId(record.id);
+                moveForm.setFieldsValue({ category_id: record.category_id });
+                setMoveModalVisible(true);
+              },
+            },
+            hasPermission('document:delete') && {
+              key: 'delete',
+              icon: <DeleteOutlined />,
+              label: '删除',
+              danger: true,
+              confirmTitle: '确认删除?',
+              onClick: () => handleDelete(record.id),
+            },
+          ].filter(Boolean) as any}
+        />
       ),
     },
   ];
 
   return (
     <div style={{ display: 'flex', gap: 16 }}>
-      {/* Left: Category Tree */}
       <Card
         style={{ width: 260, flexShrink: 0 }}
         title={
@@ -402,11 +395,11 @@ export default function DocumentManage() {
         />
       </Card>
 
-      {/* Right: Document Table */}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <h2 style={{ marginBottom: 16 }}>文档管理</h2>
+        <PageHeader title="文档管理" />
+
         <Card style={{ marginBottom: 16 }}>
-          <Space wrap>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <Input.Search
               placeholder="搜索文件名"
               allowClear
@@ -427,13 +420,13 @@ export default function DocumentManage() {
                 </Button>
               </Upload>
             )}
-          </Space>
+          </div>
           {uploading && uploadPercent > 0 && (
             <Progress percent={uploadPercent} style={{ marginTop: 12 }} />
           )}
         </Card>
 
-        <Table
+        <DataTable
           rowKey="id"
           columns={columns}
           dataSource={data}
@@ -442,7 +435,6 @@ export default function DocumentManage() {
         />
       </div>
 
-      {/* Category Modal */}
       <Modal
         title={editingCat ? '编辑分类' : '新建分类'}
         open={catModalVisible}
@@ -466,7 +458,6 @@ export default function DocumentManage() {
         </Form>
       </Modal>
 
-      {/* Move Document Modal */}
       <Modal
         title="移动文档到分类"
         open={moveModalVisible}

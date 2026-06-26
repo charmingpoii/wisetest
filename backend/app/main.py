@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import engine
-from app.api import auth, users, roles, documents, rag, testcases, dashboard, rule_templates, audit_logs
+from app.api import auth, users, roles, documents, rag, testcases, dashboard, rule_templates, audit_logs, skills
 
 
 # Ensure directories exist
@@ -58,6 +58,7 @@ app.include_router(roles.router)
 app.include_router(documents.router)
 app.include_router(rag.router)
 app.include_router(testcases.router)
+app.include_router(skills.router)
 app.include_router(rule_templates.router)
 app.include_router(audit_logs.router)
 app.include_router(dashboard.router)

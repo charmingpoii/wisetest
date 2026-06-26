@@ -21,7 +21,21 @@
       "Bash(python -m py_compile app/services/document_service.py app/api/documents.py)",
       "Bash(python -m py_compile app/api/rule_templates.py app/api/audit_logs.py app/services/audit_service.py app/schemas/audit.py app/db/models.py app/main.py)",
       "Bash(python -m py_compile app/api/documents.py app/api/testcases.py)",
-      "Bash(python -m py_compile app/utils/init_data.py)"
+      "Bash(python -m py_compile app/utils/init_data.py)",
+      "Bash(npm install *)",
+      "Bash(python -m py_compile app/api/dashboard.py)",
+      "Bash(python -c \"from app.api.dashboard import router; print\\('import ok'\\)\")",
+      "Bash(npm run *)",
+      "Bash(python -m py_compile app/db/models.py app/schemas/skill.py app/schemas/testcase.py app/api/skills.py app/api/testcases.py app/services/testcase_service.py app/utils/init_data.py app/main.py)",
+      "Bash(ls -la .ai/skills/test-case/)",
+      "Bash(ls -la backend/.ai/skills/test-case/)",
+      "Bash(python -m py_compile app/db/models.py app/schemas/testcase.py app/api/testcases.py app/services/testcase_service.py)",
+      "Bash(docker-compose build *)",
+      "Bash(python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000)",
+      "WebFetch(domain:localhost)",
+      "Bash(curl *)",
+      "Bash(git add *)",
+      "Bash(git commit -q -m ' *)"
     ]
   }
 }

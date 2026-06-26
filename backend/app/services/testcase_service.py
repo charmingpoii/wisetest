@@ -9,7 +9,7 @@ from langchain.schema import HumanMessage, SystemMessage
 from openpyxl import Workbook
 
 from app.core.config import settings
-from app.db.models import TestCaseOutline, Category, Document
+from app.db.models import TestCaseOutline, TestCase, Category, Document
 from app.services.rag_service import rag_service
 
 
@@ -20,40 +20,104 @@ class SceneInfo(TypedDict):
 
 
 def _parse_xmind_hierarchy(file_path: str) -> List[SceneInfo]:
-    """解析 XMind 文件，提取根节点（迭代版本）、二级节点（需求）与叶子场景的关系。"""
+    """解析 XMind 文件，提取根节点（迭代版本）、二级节点（需求）与叶子场景的关系。
+
+    兼容 XMind Zen/2020（content.json）与 XMind 8（content.xml）两种格式。
+    """
     import zipfile
+    import xml.etree.ElementTree as ET
 
     scenes_with_meta: List[SceneInfo] = []
+
+    def extract_json_leafs(node: dict, req_title: str):
+        title = node.get('title', '')
+        node_children = node.get('children', {}) or {}
+        node_attached = node_children.get('attached', []) or []
+        if not node_attached:
+            scenes_with_meta.append({
+                "scene": title,
+                "requirement": req_title,
+                "iteration_version": root_title,
+            })
+        else:
+            for child in node_attached:
+                extract_json_leafs(child, req_title)
+
+    def _local_tag(elem: ET.Element) -> str:
+        tag = elem.tag
+        return tag.split('}', 1)[1] if '}' in tag else tag
+
+    def _find_child(parent: ET.Element, local_name: str) -> Optional[ET.Element]:
+        for child in parent:
+            if _local_tag(child) == local_name:
+                return child
+        return None
+
+    def _find_children(parent: ET.Element, local_name: str) -> List[ET.Element]:
+        return [child for child in parent if _local_tag(child) == local_name]
+
+    def get_xml_title(elem: ET.Element) -> str:
+        title_elem = _find_child(elem, 'title')
+        return (title_elem.text or '').strip() if title_elem is not None else ''
+
+    def get_xml_attached(parent: ET.Element) -> List[ET.Element]:
+        children = _find_child(parent, 'children')
+        if children is None:
+            return []
+        topics = _find_child(children, 'topics')
+        if topics is None:
+            return []
+        return _find_children(topics, 'topic')
+
+    def extract_xml_leafs(node: ET.Element, req_title: str):
+        title = get_xml_title(node)
+        attached = get_xml_attached(node)
+        if not attached:
+            scenes_with_meta.append({
+                "scene": title,
+                "requirement": req_title,
+                "iteration_version": root_title,
+            })
+        else:
+            for child in attached:
+                extract_xml_leafs(child, req_title)
+
     with zipfile.ZipFile(file_path, 'r') as zf:
-        data = json.loads(zf.read('content.json'))
+        namelist = zf.namelist()
+        root_title = ''
 
-    for sheet in (data if isinstance(data, list) else [data]):
-        root = sheet.get('rootTopic', {})
-        root_title = root.get('title', '')
-        children = root.get('children', {})
-        attached = children.get('attached', [])
+        if 'content.json' in namelist:
+            data = json.loads(zf.read('content.json'))
+            sheets = data if isinstance(data, list) else [data]
+            for sheet in sheets:
+                root = sheet.get('rootTopic', {}) or {}
+                root_title = root.get('title', '')
+                children = root.get('children', {}) or {}
+                attached = children.get('attached', []) or []
+                for second_level in attached:
+                    req_title = second_level.get('title', '').strip()
+                    if len(req_title) > 50:
+                        req_title = req_title[:50]
+                    extract_json_leafs(second_level, req_title)
 
-        for second_level in attached:
-            req_title = second_level.get('title', '').strip()
-            # 保持需求字段简洁，超过 50 字符截断
-            if len(req_title) > 50:
-                req_title = req_title[:50]
+        elif 'content.xml' in namelist:
+            xml_content = zf.read('content.xml')
+            root_elem = ET.fromstring(xml_content)
+            sheets = _find_children(root_elem, 'sheet')
+            for sheet in sheets:
+                root_topic = _find_child(sheet, 'topic')
+                if root_topic is None:
+                    continue
+                root_title = get_xml_title(root_topic)
+                attached = get_xml_attached(root_topic)
+                for second_level in attached:
+                    req_title = get_xml_title(second_level)
+                    if len(req_title) > 50:
+                        req_title = req_title[:50]
+                    extract_xml_leafs(second_level, req_title)
 
-            def extract_leafs(node: dict):
-                title = node.get('title', '')
-                node_children = node.get('children', {})
-                node_attached = node_children.get('attached', [])
-                if not node_attached:
-                    scenes_with_meta.append({
-                        "scene": title,
-                        "requirement": req_title,
-                        "iteration_version": root_title,
-                    })
-                else:
-                    for child in node_attached:
-                        extract_leafs(child)
-
-            extract_leafs(second_level)
+        else:
+            raise ValueError("XMind 文件中未找到 content.json 或 content.xml，无法解析")
 
     return scenes_with_meta
 
@@ -313,6 +377,32 @@ def _load_test_case_rules(template_id: Optional[int] = None, db: Optional[Sessio
         return ""
 
 
+def _load_skills_content(skill_ids: Optional[List[int]] = None, db: Optional[Session] = None) -> str:
+    """加载选中的测试技能内容，合并为单个 markdown 字符串。"""
+    if not skill_ids or db is None:
+        return ""
+
+    from app.db.models import TestCaseSkill
+    skills = (
+        db.query(TestCaseSkill)
+        .filter(TestCaseSkill.id.in_(skill_ids))
+        .filter(TestCaseSkill.is_active == True)
+        .order_by(TestCaseSkill.id.asc())
+        .all()
+    )
+    if not skills:
+        print(f"[SKILLS] No active skills found for ids={skill_ids}")
+        return ""
+
+    parts = []
+    for skill in skills:
+        parts.append(f"## {skill.name}（{skill.category}）\n\n{skill.content}")
+
+    combined = "\n\n---\n\n".join(parts)
+    print(f"[SKILLS] Loaded {len(skills)} skill(s) for ids={skill_ids}, length={len(combined)}")
+    return combined
+
+
 def _deduplicate_cases(cases: List[dict], threshold: float = 0.72) -> List[dict]:
     """基于标题相似度去重，保留第一条，删除后续高度相似的用例。"""
     if not cases:
@@ -358,6 +448,9 @@ def _generate_test_case_with_retry(
     supplement: Optional[str] = None,
     knowledge_context: Optional[str] = None,
     rule_template_id: Optional[int] = None,
+    skill_ids: Optional[List[int]] = None,
+    scene_index: int = 0,
+    scene_count: int = 1,
     db: Optional[Session] = None,
     max_cases_per_scene: Optional[int] = None,
     max_retries: int = 2,
@@ -374,6 +467,9 @@ def _generate_test_case_with_retry(
                 supplement=supplement,
                 knowledge_context=knowledge_context,
                 rule_template_id=rule_template_id,
+                skill_ids=skill_ids,
+                scene_index=scene_index,
+                scene_count=scene_count,
                 db=db,
                 max_cases_per_scene=max_cases_per_scene,
             )
@@ -397,6 +493,9 @@ def generate_test_case(
     supplement: Optional[str] = None,
     knowledge_context: Optional[str] = None,
     rule_template_id: Optional[int] = None,
+    skill_ids: Optional[List[int]] = None,
+    scene_index: int = 0,
+    scene_count: int = 1,
     db: Optional[Session] = None,
     max_cases_per_scene: Optional[int] = None,
 ) -> List[dict]:
@@ -420,6 +519,11 @@ def generate_test_case(
     prompt = f"""请根据以下测试场景，生成多条完整的结构化测试用例。
 
 测试场景：{safe_scene}{req_context}{version_context}{supplement_context}{knowledge_section}
+
+本次生成上下文：
+- 当前是第 {scene_index + 1} / {scene_count} 个测试场景
+- 每个生成的用例必须包含 `scene_index` 字段，表示该用例最对应第几个测试场景（从 0 开始计数）
+- 如果某条用例明显属于其他场景，可填写其他场景的下标；否则默认填写当前场景下标 {scene_index}
 
 要求：
 1. **数量控制：以"最小充分覆盖"为原则决定用例数量。**
@@ -458,7 +562,8 @@ def generate_test_case(
       {{"step_no": 2, "action": "第二步操作"}}
     ],
     "expected_result": "预期结果描述",
-    "test_data": "需要的测试数据"
+    "test_data": "需要的测试数据",
+    "scene_index": {scene_index}
   }},
   {{
     ...
@@ -466,11 +571,13 @@ def generate_test_case(
 ]"""
 
     rules_content = _load_test_case_rules(template_id=rule_template_id, db=db)
-    system_message_content = (
-        rules_content
-        if rules_content
-        else "你是一个资深测试工程师，擅长根据测试场景生成结构化的测试用例。"
-    )
+    skills_content = _load_skills_content(skill_ids=skill_ids, db=db)
+
+    system_message_content = rules_content
+    if skills_content:
+        system_message_content += f"\n\n---\n\n{skills_content}"
+    if not system_message_content:
+        system_message_content = "你是一个资深测试工程师，擅长根据测试场景生成结构化的测试用例。"
 
     messages = [
         SystemMessage(content=system_message_content),
@@ -541,7 +648,7 @@ def _build_excel(cases: List[dict]) -> str:
 
     headers = [
         "需求", "所属模块", "标题", "类型", "优先级",
-        "前置条件", "负责人", "步骤", "预期结果", "数据"
+        "前置条件", "负责人", "步骤", "预期结果", "数据",
     ]
     ws.append(headers)
 
@@ -594,6 +701,7 @@ def generate_test_cases_for_outline(
     db: Session,
     category_ids: Optional[List[int]] = None,
     rule_template_id: Optional[int] = None,
+    skill_ids: Optional[List[int]] = None,
 ) -> str:
     """为整个大纲批量生成测试用例并导出为 Excel。返回 Excel 文件路径。"""
     # 一次性读取需要使用的字段，之后不再访问 ORM 对象属性
@@ -613,7 +721,7 @@ def generate_test_cases_for_outline(
 
     # 如果 supplement 为空，回退到 content（仅文字模式下 content 和 supplement 应该一致）
     supplement = row.supplement or row.content or None
-    print(f"[GEN_BATCH] outline_id={outline_id}, scenes={len(scenes)}, supplement={'yes' if supplement else 'no'}, template_id={effective_template_id}")
+    print(f"[GEN_BATCH] outline_id={outline_id}, scenes={len(scenes)}, supplement={'yes' if supplement else 'no'}, template_id={effective_template_id}, skill_ids={skill_ids}")
 
     # 解析用户指定的总用例数量
     expected_total_count = _parse_expected_case_count(supplement)
@@ -650,10 +758,26 @@ def generate_test_cases_for_outline(
                 supplement=supplement,
                 knowledge_context=knowledge_context if knowledge_context else None,
                 rule_template_id=effective_template_id,
+                skill_ids=skill_ids,
+                scene_index=i,
+                scene_count=len(scenes),
                 db=db,
                 max_cases_per_scene=max_cases_per_scene,
                 max_retries=2,
             )
+            # 校验并归一化 scene_index
+            for case in case_data_list:
+                idx = case.get("scene_index", i)
+                try:
+                    idx = int(idx)
+                except (TypeError, ValueError):
+                    idx = i
+                if not (0 <= idx < len(scenes)):
+                    idx = i
+                case["scene_index"] = idx
+                case["match_status"] = "matched"
+                case["matched_by"] = "ai"
+                case["approval_status"] = "pending"
             generated_cases.extend(case_data_list)
             _update_outline(db, outline_id, generated_count=len(generated_cases))
             print(f"[GEN_BATCH] outline_id={outline_id}, scene {i+1} succeeded, cases={len(case_data_list)}")
@@ -666,6 +790,36 @@ def generate_test_cases_for_outline(
     print(f"[GEN_BATCH] outline_id={outline_id}, total succeeded={len(generated_cases)}/{len(scenes)}, failed={len(failed_scenes)}")
     if not generated_cases:
         _update_outline(db, outline_id, status="failed", error_message="所有场景生成失败")
+        return ""
+
+    # 持久化到 test_cases 表
+    try:
+        for case in generated_cases:
+            tc = TestCase(
+                outline_id=outline_id,
+                requirement=case.get("requirement"),
+                module=case.get("module"),
+                title=case.get("title"),
+                case_type=case.get("case_type", "测试用例"),
+                priority=case.get("priority", "中"),
+                precondition=case.get("precondition"),
+                owner=case.get("owner"),
+                steps=case.get("steps", []),
+                expected_result=case.get("expected_result"),
+                test_data=case.get("test_data"),
+                status="草稿",
+                scene_index=case.get("scene_index"),
+                match_status="matched",
+                matched_by="ai",
+                approval_status="pending",
+            )
+            db.add(tc)
+        db.commit()
+        print(f"[GEN_BATCH] outline_id={outline_id}, persisted {len(generated_cases)} test case(s) to DB")
+    except Exception as e:
+        db.rollback()
+        print(f"[GEN_BATCH] outline_id={outline_id}, failed to persist test cases: {e}")
+        _update_outline(db, outline_id, status="failed", error_message=f"用例持久化失败: {str(e)}")
         return ""
 
     try:
