@@ -418,6 +418,7 @@ def get_outline_scenes(
                 "index": i,
                 "scene": s.get("scene", "") if isinstance(s, dict) else str(s),
                 "requirement": s.get("requirement", "") if isinstance(s, dict) else "",
+                "module": s.get("module", "") if isinstance(s, dict) else "",
                 "iteration_version": s.get("iteration_version", "") if isinstance(s, dict) else "",
             }
             for i, s in enumerate(scenes)
@@ -592,4 +593,3 @@ def finish_outline_review(
         request=request,
     )
     return {"code": 200, "message": "审批完成"}
-

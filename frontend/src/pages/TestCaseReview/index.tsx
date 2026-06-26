@@ -22,6 +22,7 @@ interface Scene {
   index: number;
   scene: string;
   requirement?: string;
+  module?: string;
   iteration_version?: string;
 }
 

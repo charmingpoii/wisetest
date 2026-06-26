@@ -3,7 +3,7 @@ import json
 import os
 import re
 import time
-from typing import List, Optional, TypedDict
+from typing import Any, List, Optional, TypedDict
 from sqlalchemy.orm import Session
 from langchain.schema import HumanMessage, SystemMessage
 from openpyxl import Workbook
@@ -16,7 +16,80 @@ from app.services.rag_service import rag_service
 class SceneInfo(TypedDict):
     scene: str
     requirement: Optional[str]
+    module: Optional[str]
     iteration_version: Optional[str]
+
+
+PLACEHOLDER_TEXTS = {
+    "该场景对应的需求描述",
+    "所属模块/功能",
+    "功能模块",
+    "模块",
+    "用例标题",
+    "执行该用例的前置条件",
+    "建议的负责人角色",
+    "第一步操作",
+    "第二步操作",
+    "预期结果描述",
+    "需要的测试数据",
+}
+
+VAGUE_EXPECTED_RESULTS = {
+    "正常",
+    "正确",
+    "成功",
+    "失败",
+    "通过",
+    "不通过",
+    "符合预期",
+    "操作成功",
+    "操作失败",
+    "系统正常",
+    "显示正常",
+    "结果正确",
+}
+
+
+def _compact_text(value: Any, max_len: Optional[int] = None) -> str:
+    """Normalize LLM text fields into concise single-line strings."""
+    if value is None:
+        return ""
+    text = re.sub(r"\s+", " ", str(value)).strip()
+    if max_len and len(text) > max_len:
+        return text[:max_len].rstrip()
+    return text
+
+
+def _is_placeholder_text(value: Any) -> bool:
+    text = _compact_text(value)
+    return not text or text in PLACEHOLDER_TEXTS
+
+
+def _coerce_scene_info(item: Any) -> Optional[SceneInfo]:
+    """Accept both legacy string scenes and structured scene objects."""
+    if isinstance(item, dict):
+        scene = _compact_text(
+            item.get("scene") or item.get("title") or item.get("name") or item.get("test_point"),
+            300,
+        )
+        if not scene:
+            return None
+        return {
+            "scene": scene,
+            "requirement": _compact_text(item.get("requirement"), 500) or None,
+            "module": _compact_text(item.get("module"), 255) or None,
+            "iteration_version": _compact_text(item.get("iteration_version") or item.get("version"), 255) or None,
+        }
+
+    scene = _compact_text(item, 300)
+    if not scene:
+        return None
+    return {
+        "scene": scene,
+        "requirement": None,
+        "module": None,
+        "iteration_version": None,
+    }
 
 
 def _parse_xmind_hierarchy(file_path: str) -> List[SceneInfo]:
@@ -37,6 +110,7 @@ def _parse_xmind_hierarchy(file_path: str) -> List[SceneInfo]:
             scenes_with_meta.append({
                 "scene": title,
                 "requirement": req_title,
+                "module": None,
                 "iteration_version": root_title,
             })
         else:
@@ -76,6 +150,7 @@ def _parse_xmind_hierarchy(file_path: str) -> List[SceneInfo]:
             scenes_with_meta.append({
                 "scene": title,
                 "requirement": req_title,
+                "module": None,
                 "iteration_version": root_title,
             })
         else:
@@ -128,7 +203,7 @@ def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
         return []
 
     prompt = f"""你是一个测试大纲解析专家。请将以下测试用例大纲内容解析为独立的测试场景列表。
-每个场景应该是一个具体的测试点或测试场景描述。
+每个场景应该是一个具体、可执行、可生成测试用例的测试点，并尽量保留其上级需求、模块和版本层级。
 
 大纲内容：
 {content[:8000]}
@@ -136,9 +211,12 @@ def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
 请严格按照以下 JSON 格式输出（不要包含 markdown 代码块标记）：
 {{
   "scenes": [
-    "场景1描述",
-    "场景2描述",
-    ...
+    {{
+      "scene": "具体测试场景/测试点",
+      "requirement": "该场景所属需求；没有则填 null",
+      "module": "该场景所属模块/功能；没有则填 null",
+      "iteration_version": "该场景所属版本/迭代；没有则填 null"
+    }}
   ]
 }}
 
@@ -146,7 +224,8 @@ def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
 1. 每个场景应该是独立的、可执行的测试点
 2. 不要遗漏任何测试场景
 3. 如果大纲是思维导图格式，请按照层级结构提取所有叶子节点作为场景
-4. 输出必须是合法的 JSON，不要有任何其他文字说明"""
+4. 如果叶子节点只有短标题，请用上级节点补足语义，但不要编造业务规则
+5. 输出必须是合法的 JSON，不要有任何其他文字说明"""
 
     messages = [
         SystemMessage(content="你是一个测试大纲解析专家，擅长从各种格式的大纲中提取测试场景。"),
@@ -174,18 +253,24 @@ def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
         else:
             raise ValueError("无法解析大纲内容为结构化场景")
 
-    scenes = result.get("scenes", [])
+    scenes = result.get("scenes", []) if isinstance(result, dict) else result
+    if not isinstance(scenes, list):
+        raise ValueError("大纲解析结果缺少 scenes 数组")
     seen = set()
     scenes_with_meta: List[SceneInfo] = []
-    for s in scenes:
-        s = s.strip()
-        if s and s not in seen:
-            seen.add(s)
-            scenes_with_meta.append({
-                "scene": s,
-                "requirement": None,
-                "iteration_version": None,
-            })
+    for item in scenes:
+        scene_info = _coerce_scene_info(item)
+        if not scene_info:
+            continue
+        dedup_key = (
+            scene_info.get("iteration_version") or "",
+            scene_info.get("module") or "",
+            scene_info.get("requirement") or "",
+            scene_info["scene"],
+        )
+        if dedup_key not in seen:
+            seen.add(dedup_key)
+            scenes_with_meta.append(scene_info)
 
     print(f"[PARSE] parsed scenes count={len(scenes_with_meta)}")
     return scenes_with_meta
@@ -203,6 +288,18 @@ def parse_outline(file_path: Optional[str], file_type: Optional[str], supplement
         scenes = _extract_scenes_from_text(supplement_text)
         return scenes, supplement_text
 
+    # XMind 优先直接解析层级结构。旧版 XMind 8 可能只有 content.xml，
+    # 通用文档加载器提取不到内容，但专用解析器可以处理。
+    if file_path and file_type == ".xmind":
+        scenes_with_meta = _parse_xmind_hierarchy(file_path)
+        try:
+            docs = rag_service.load_document(file_path, file_type)
+            content = "\n".join([doc.page_content for doc in docs])
+        except Exception:
+            content = ""
+        print(f"[PARSE] xmind parsed scenes count={len(scenes_with_meta)}")
+        return scenes_with_meta, content
+
     # 有文件时，正常解析文件
     if file_path and file_type:
         docs = rag_service.load_document(file_path, file_type)
@@ -217,13 +314,7 @@ def parse_outline(file_path: Optional[str], file_type: Optional[str], supplement
 
     print(f"[PARSE] content length={len(content)}, file_type={file_type}")
 
-    # XMind 格式直接解析层级结构
-    if file_type == ".xmind":
-        scenes_with_meta = _parse_xmind_hierarchy(file_path)
-        print(f"[PARSE] xmind parsed scenes count={len(scenes_with_meta)}")
-    else:
-        scenes_with_meta = _extract_scenes_from_text(content)
-
+    scenes_with_meta = _extract_scenes_from_text(content)
     return scenes_with_meta, content
 
 
@@ -241,7 +332,13 @@ def _get_all_category_ids(db: Session, category_ids: List[int]) -> List[int]:
     return list(all_ids)
 
 
-def _fetch_knowledge_context(db: Session, category_ids: List[int], query: str, top_k: int = 15) -> str:
+def _fetch_knowledge_context(
+    db: Session,
+    category_ids: List[int],
+    query: str,
+    top_k: int = 15,
+    max_chars: int = 4000,
+) -> str:
     """从知识库检索与 query 相关的业务知识，返回拼接后的上下文字符串。"""
     try:
         # 1. 获取分类及子分类下的所有文档 ID
@@ -273,14 +370,50 @@ def _fetch_knowledge_context(db: Session, category_ids: List[int], query: str, t
                 context_parts.append(f"[来源: {source}]\n{content}")
 
         knowledge_context = "\n\n".join(context_parts)
-        if len(knowledge_context) > 4000:
-            knowledge_context = knowledge_context[:4000] + "\n...（参考资料已截断）"
+        if len(knowledge_context) > max_chars:
+            knowledge_context = knowledge_context[:max_chars] + "\n...（参考资料已截断）"
 
         print(f"[RAG] fetched knowledge context: {len(knowledge_context)} chars from {len(context_parts)} chunks")
         return knowledge_context
     except Exception as e:
         print(f"[RAG] fetch knowledge context failed: {e}")
         return ""
+
+
+def _build_scene_knowledge_query(
+    outline_title: Optional[str],
+    supplement: Optional[str],
+    scene_info: SceneInfo | dict,
+) -> str:
+    """Build a retrieval query that is specific enough for one test scene."""
+    parts = [
+        outline_title or "",
+        scene_info.get("iteration_version") or "",
+        scene_info.get("module") or "",
+        scene_info.get("requirement") or "",
+        scene_info.get("scene") or "",
+        supplement or "",
+    ]
+    return " ".join([p for p in parts if p]).strip()[:1000]
+
+
+def _merge_knowledge_contexts(*contexts: Optional[str], max_chars: int = 5000) -> str:
+    """Merge scene-level and outline-level RAG contexts while removing exact duplicates."""
+    parts: List[str] = []
+    seen = set()
+    for context in contexts:
+        if not context:
+            continue
+        for part in re.split(r"\n{2,}", context):
+            clean = part.strip()
+            if clean and clean not in seen:
+                seen.add(clean)
+                parts.append(clean)
+
+    merged = "\n\n".join(parts)
+    if len(merged) > max_chars:
+        merged = merged[:max_chars] + "\n...（参考资料已截断）"
+    return merged
 
 
 def _json_escape(value: Optional[str]) -> str:
@@ -345,6 +478,19 @@ def _format_parse_error(result_text: str, json_err: json.JSONDecodeError) -> str
     return f"无法解析测试用例生成结果: {preview}... (原始错误: {json_err})"
 
 
+def _coerce_case_result(result: Any) -> List[Any]:
+    """Normalize LLM JSON result into a case list."""
+    if isinstance(result, list):
+        return result
+    if isinstance(result, dict):
+        if isinstance(result.get("cases"), list):
+            return result["cases"]
+        if isinstance(result.get("test_cases"), list):
+            return result["test_cases"]
+        return [result]
+    return [result]
+
+
 def _load_test_case_rules(template_id: Optional[int] = None, db: Optional[Session] = None) -> str:
     """加载 AI 测试用例生成规则。
 
@@ -404,29 +550,37 @@ def _load_skills_content(skill_ids: Optional[List[int]] = None, db: Optional[Ses
 
 
 def _deduplicate_cases(cases: List[dict], threshold: float = 0.72) -> List[dict]:
-    """基于标题相似度去重，保留第一条，删除后续高度相似的用例。"""
+    """基于标题和预期结果的测试点签名去重，保留第一条。"""
     if not cases:
         return cases
 
+    def case_signature(case: dict) -> str:
+        title = _compact_text(case.get("title"))
+        expected = _compact_text(case.get("expected_result"))
+        text = f"{title} {expected[:80]}"
+        text = re.sub(r"^(正面|正向|正常|逆向|反向|异常|边界|边界值|场景)\s*[:：\-—_]*", "", text)
+        text = re.sub(r"[\s,，。.;；:：、\-—_【】\[\]()（）「」\"'“”]", "", text)
+        return text
+
     unique_cases: List[dict] = []
     for case in cases:
-        title = case.get("title", "").strip()
-        if not title:
+        signature = case_signature(case)
+        if not signature:
             continue
 
         is_duplicate = False
         for existing in unique_cases:
-            existing_title = existing.get("title", "").strip()
-            if not existing_title:
+            existing_signature = case_signature(existing)
+            if not existing_signature:
                 continue
 
             # 快速子串检查：一个标题包含另一个标题的核心内容
-            if title in existing_title or existing_title in title:
+            if signature in existing_signature or existing_signature in signature:
                 is_duplicate = True
                 break
 
             # 模糊相似度检查（中文文本基于字符匹配）
-            similarity = difflib.SequenceMatcher(None, title, existing_title).ratio()
+            similarity = difflib.SequenceMatcher(None, signature, existing_signature).ratio()
             if similarity >= threshold:
                 is_duplicate = True
                 break
@@ -441,9 +595,134 @@ def _deduplicate_cases(cases: List[dict], threshold: float = 0.72) -> List[dict]
     return unique_cases
 
 
+def _normalize_priority(value: Any) -> str:
+    text = _compact_text(value)
+    if text in {"高", "中", "低"}:
+        return text
+    lower = text.lower()
+    if any(token in lower for token in ["高", "high", "critical", "p0", "p1", "核心", "阻塞"]):
+        return "高"
+    if any(token in lower for token in ["低", "low", "p3", "次要"]):
+        return "低"
+    return "中"
+
+
+def _normalize_steps(steps: Any) -> List[dict]:
+    if isinstance(steps, str):
+        raw_items = [line for line in re.split(r"[\n\r]+", steps) if line.strip()]
+    elif isinstance(steps, list):
+        raw_items = steps
+    else:
+        raw_items = []
+
+    normalized: List[dict] = []
+    for item in raw_items:
+        if isinstance(item, dict):
+            action = _compact_text(item.get("action") or item.get("step") or item.get("description"), 220)
+        else:
+            action = _compact_text(item, 220)
+        action = re.sub(r"^\d+\s*[.、)]\s*", "", action).strip()
+        if not action or action in PLACEHOLDER_TEXTS:
+            continue
+        normalized.append({"step_no": len(normalized) + 1, "action": action})
+        if len(normalized) >= 5:
+            break
+
+    return normalized
+
+
+def _normalize_generated_case(
+    case: Any,
+    *,
+    scene: str,
+    requirement: Optional[str],
+    module: Optional[str],
+    scene_index: int,
+) -> Optional[dict]:
+    if not isinstance(case, dict):
+        return None
+
+    raw_requirement = _compact_text(case.get("requirement"), 500)
+    raw_module = _compact_text(case.get("module"), 255)
+    module_fallback = module or requirement or "待确认模块"
+    if raw_module in PLACEHOLDER_TEXTS:
+        raw_module = ""
+
+    return {
+        "requirement": raw_requirement or requirement or scene,
+        "module": raw_module or module_fallback,
+        "title": _compact_text(case.get("title"), 255),
+        "case_type": "测试用例",
+        "priority": _normalize_priority(case.get("priority")),
+        "precondition": _compact_text(case.get("precondition"), 1000) or "无特殊前置条件",
+        "owner": _compact_text(case.get("owner"), 100) or "测试工程师",
+        "steps": _normalize_steps(case.get("steps")),
+        "expected_result": _compact_text(case.get("expected_result"), 1000),
+        "test_data": _compact_text(case.get("test_data"), 1000) or "待确认: 测试数据",
+        "scene_index": case.get("scene_index", scene_index),
+    }
+
+
+def _case_quality_issues(case: dict) -> List[str]:
+    issues: List[str] = []
+    title = _compact_text(case.get("title"))
+    expected_result = _compact_text(case.get("expected_result"))
+    steps = case.get("steps") or []
+
+    if _is_placeholder_text(title) or len(title) < 6:
+        issues.append("标题过短或为占位内容")
+    if not isinstance(steps, list) or not steps:
+        issues.append("缺少可执行步骤")
+    if _is_placeholder_text(expected_result) or expected_result in VAGUE_EXPECTED_RESULTS or len(expected_result) < 8:
+        issues.append("预期结果不可判定")
+
+    return issues
+
+
+def _normalize_and_filter_cases(
+    cases: List[Any],
+    *,
+    scene: str,
+    requirement: Optional[str],
+    module: Optional[str],
+    scene_index: int,
+    max_cases_per_scene: Optional[int],
+) -> List[dict]:
+    normalized_cases: List[dict] = []
+    rejected = 0
+
+    for raw_case in cases:
+        case = _normalize_generated_case(
+            raw_case,
+            scene=scene,
+            requirement=requirement,
+            module=module,
+            scene_index=scene_index,
+        )
+        if not case:
+            rejected += 1
+            continue
+        issues = _case_quality_issues(case)
+        if issues:
+            rejected += 1
+            print(f"[QUALITY] rejected case title='{case.get('title', '')[:60]}', issues={issues}")
+            continue
+        normalized_cases.append(case)
+
+    normalized_cases = _deduplicate_cases(normalized_cases)
+    if max_cases_per_scene is not None and max_cases_per_scene > 0:
+        normalized_cases = normalized_cases[:max_cases_per_scene]
+
+    if rejected > 0:
+        print(f"[QUALITY] rejected {rejected} low-quality generated case(s)")
+
+    return normalized_cases
+
+
 def _generate_test_case_with_retry(
     scene: str,
     requirement: Optional[str] = None,
+    module: Optional[str] = None,
     iteration_version: Optional[str] = None,
     supplement: Optional[str] = None,
     knowledge_context: Optional[str] = None,
@@ -463,6 +742,7 @@ def _generate_test_case_with_retry(
             return generate_test_case(
                 scene,
                 requirement=requirement,
+                module=module,
                 iteration_version=iteration_version,
                 supplement=supplement,
                 knowledge_context=knowledge_context,
@@ -489,6 +769,7 @@ def _generate_test_case_with_retry(
 def generate_test_case(
     scene: str,
     requirement: Optional[str] = None,
+    module: Optional[str] = None,
     iteration_version: Optional[str] = None,
     supplement: Optional[str] = None,
     knowledge_context: Optional[str] = None,
@@ -501,6 +782,7 @@ def generate_test_case(
 ) -> List[dict]:
     """为单个场景生成多条测试用例，覆盖正面、逆向、边界场景，支持全局补充上下文和知识库参考。"""
     req_context = f"\n该场景所属需求为：{requirement}" if requirement else ""
+    module_context = f"\n该场景所属模块为：{module}" if module else ""
     version_context = f"\n该场景所属迭代版本为：{iteration_version}" if iteration_version else ""
     supplement_context = f"\n\n补充要求（全局）：{supplement}" if supplement else ""
     knowledge_section = (
@@ -510,15 +792,16 @@ def generate_test_case(
     )
 
     safe_requirement = _json_escape(requirement) or "该场景对应的需求描述"
+    safe_module = _json_escape(module or requirement) or "待确认模块"
     safe_scene = _json_escape(scene) or ""
 
     count_constraint = ""
     if max_cases_per_scene is not None and max_cases_per_scene > 0:
-        count_constraint = f"\n13. **本次该场景最多生成 {max_cases_per_scene} 条用例，严禁超过此数量。**"
+        count_constraint = f"\n16. **本次该场景最多生成 {max_cases_per_scene} 条用例，严禁超过此数量。**"
 
     prompt = f"""请根据以下测试场景，生成多条完整的结构化测试用例。
 
-测试场景：{safe_scene}{req_context}{version_context}{supplement_context}{knowledge_section}
+测试场景：{safe_scene}{req_context}{module_context}{version_context}{supplement_context}{knowledge_section}
 
 本次生成上下文：
 - 当前是第 {scene_index + 1} / {scene_count} 个测试场景
@@ -543,15 +826,18 @@ def generate_test_case(
 7. case_type 固定值为 "测试用例"
 8. priority 只能是 "高"、"中"、"低" 之一，按场景重要性合理分配
 9. 步骤必须包含 step_no 和 action 字段，action 使用动宾结构
-10. requirement 字段请保持简洁，使用提供的需求描述即可，不要额外扩展
-11. expected_result 必须精准可判定，禁止出现"正常""正确""成功""失败"等模糊词
-12. 输出必须是合法的 JSON 数组，不要有任何其他文字说明{count_constraint}
+10. requirement 字段请保持简洁，优先使用提供的需求描述，不要额外扩展
+11. module 字段必须是具体业务模块或功能名；如果已提供所属模块，优先使用提供值，禁止输出"所属模块/功能""功能模块"等占位内容
+12. title 必须体现业务动作、输入条件或期望结果，禁止输出"测试用例""验证功能"等泛化标题
+13. expected_result 必须精准可判定，包含可观察的页面状态、接口状态码/响应字段、数据变化、提示文案或流程状态；禁止只写"正常""正确""成功""失败"等模糊词
+14. test_data 必须给出可替换的具体值；信息不足时用"待确认: 字段/规则"，不要只写"无"
+15. 输出必须是合法的 JSON 数组，不要有任何其他文字说明{count_constraint}
 
 请严格按照以下 JSON 数组格式输出（不要包含 markdown 代码块标记）：
 [
   {{
     "requirement": "{safe_requirement}",
-    "module": "所属模块/功能",
+    "module": "{safe_module}",
     "title": "用例标题",
     "case_type": "测试用例",
     "priority": "中",
@@ -595,8 +881,7 @@ def generate_test_case(
     # 解析 JSON，优先尝试数组格式，兼容单条对象回退
     try:
         result = json.loads(result_text)
-        if isinstance(result, dict):
-            result = [result]
+        result = _coerce_case_result(result)
     except json.JSONDecodeError as json_err:
         cleaned = re.sub(r'```json\s*|\s*```', '', result_text).strip()
         # 优先匹配 JSON 数组
@@ -604,13 +889,12 @@ def generate_test_case(
         if match:
             try:
                 result = json.loads(match.group())
-                if isinstance(result, dict):
-                    result = [result]
+                result = _coerce_case_result(result)
             except json.JSONDecodeError:
                 # 回退到匹配单个对象
                 match = re.search(r'\{{.*\}}', cleaned, re.DOTALL)
                 if match:
-                    result = [json.loads(match.group())]
+                    result = _coerce_case_result(json.loads(match.group()))
                 else:
                     print(f"[GENERATE] no valid JSON found in response")
                     raise ValueError(
@@ -619,18 +903,26 @@ def generate_test_case(
         else:
             match = re.search(r'\{{.*\}}', cleaned, re.DOTALL)
             if match:
-                result = [json.loads(match.group())]
+                result = _coerce_case_result(json.loads(match.group()))
             else:
                 print(f"[GENERATE] no JSON found in response")
                 raise ValueError(
                     _format_parse_error(result_text, json_err)
                 )
 
-    if not isinstance(result, list):
-        result = [result]
+    result = _coerce_case_result(result)
 
-    result = _deduplicate_cases(result)
-    print(f"[GENERATE] parsed {len(result)} test case(s) for scene '{scene[:50]}...'")
+    result = _normalize_and_filter_cases(
+        result,
+        scene=scene,
+        requirement=requirement,
+        module=module,
+        scene_index=scene_index,
+        max_cases_per_scene=max_cases_per_scene,
+    )
+    if not result:
+        raise ValueError(f"LLM 返回结果未通过质量校验: {scene[:50]}")
+    print(f"[GENERATE] parsed {len(result)} valid test case(s) for scene '{scene[:50]}...'")
     return result
 
 
@@ -725,17 +1017,33 @@ def generate_test_cases_for_outline(
 
     # 解析用户指定的总用例数量
     expected_total_count = _parse_expected_case_count(supplement)
-    max_cases_per_scene: Optional[int] = None
+    per_scene_limits: List[Optional[int]] = [None] * len(scenes)
     if expected_total_count is not None and len(scenes) > 0:
-        max_cases_per_scene = max(1, expected_total_count // len(scenes))
-        print(f"[GEN_BATCH] outline_id={outline_id}, expected_total_count={expected_total_count}, max_per_scene={max_cases_per_scene}")
+        if expected_total_count < len(scenes):
+            # 不为了满足总数而丢掉场景覆盖，每个场景至少保留 1 条。
+            per_scene_limits = [1] * len(scenes)
+        else:
+            base_count = expected_total_count // len(scenes)
+            remainder = expected_total_count % len(scenes)
+            per_scene_limits = [base_count + (1 if i < remainder else 0) for i in range(len(scenes))]
+        print(f"[GEN_BATCH] outline_id={outline_id}, expected_total_count={expected_total_count}, per_scene_limits={per_scene_limits}")
 
     # 如果有关联分类，先检索知识库获取业务上下文
-    knowledge_context = ""
+    global_knowledge_context = ""
+    scene_context_cache: dict[str, str] = {}
     if category_ids:
-        query = f"{row.title or ''} {supplement or ''}"[:500]
-        knowledge_context = _fetch_knowledge_context(db, category_ids, query, top_k=15)
-        print(f"[GEN_BATCH] outline_id={outline_id}, knowledge_context={'有值' if knowledge_context else '空'} ({len(knowledge_context)} chars)")
+        scenes_query = " ".join(
+            [
+                (s.get("scene", "") if isinstance(s, dict) else str(s))
+                for s in scenes[:30]
+            ]
+        )
+        query = f"{row.title or ''} {supplement or ''} {scenes_query}"[:1000]
+        global_knowledge_context = _fetch_knowledge_context(db, category_ids, query, top_k=10, max_chars=2500)
+        print(
+            f"[GEN_BATCH] outline_id={outline_id}, global_knowledge_context="
+            f"{'有值' if global_knowledge_context else '空'} ({len(global_knowledge_context)} chars)"
+        )
 
     # 标记为生成中
     _update_outline(db, outline_id, status="generating", total_scenes=len(scenes), generated_count=0, result_file_path=None)
@@ -745,24 +1053,54 @@ def generate_test_cases_for_outline(
         _update_outline(db, outline_id, status="failed", error_message="未提取到任何测试场景")
         return ""
 
+    # 清理旧用例，避免重新生成时把历史结果与新结果混在一起。
+    try:
+        deleted = db.query(TestCase).filter(TestCase.outline_id == outline_id).delete(synchronize_session=False)
+        db.commit()
+        if deleted:
+            print(f"[GEN_BATCH] outline_id={outline_id}, deleted {deleted} old test case(s)")
+    except Exception as e:
+        db.rollback()
+        print(f"[GEN_BATCH] outline_id={outline_id}, failed to delete old test cases: {e}")
+        _update_outline(db, outline_id, status="failed", error_message=f"清理旧用例失败: {str(e)}")
+        return ""
+
     generated_cases = []
     failed_scenes: List[str] = []
     for i, scene_info in enumerate(scenes):
         scene = scene_info.get("scene", "") if isinstance(scene_info, dict) else str(scene_info)
         try:
             print(f"[GEN_BATCH] outline_id={outline_id}, generating scene {i+1}/{len(scenes)}: {scene[:60]}...")
+            scene_knowledge_context = ""
+            if category_ids and isinstance(scene_info, dict):
+                scene_query = _build_scene_knowledge_query(row.title, supplement, scene_info)
+                if scene_query not in scene_context_cache:
+                    scene_context_cache[scene_query] = _fetch_knowledge_context(
+                        db,
+                        category_ids,
+                        scene_query,
+                        top_k=8,
+                        max_chars=3000,
+                    )
+                scene_knowledge_context = scene_context_cache[scene_query]
+            merged_knowledge_context = _merge_knowledge_contexts(
+                scene_knowledge_context,
+                global_knowledge_context,
+                max_chars=5000,
+            )
             case_data_list = _generate_test_case_with_retry(
                 scene,
                 requirement=scene_info.get("requirement") if isinstance(scene_info, dict) else None,
+                module=scene_info.get("module") if isinstance(scene_info, dict) else None,
                 iteration_version=scene_info.get("iteration_version") if isinstance(scene_info, dict) else None,
                 supplement=supplement,
-                knowledge_context=knowledge_context if knowledge_context else None,
+                knowledge_context=merged_knowledge_context if merged_knowledge_context else None,
                 rule_template_id=effective_template_id,
                 skill_ids=skill_ids,
                 scene_index=i,
                 scene_count=len(scenes),
                 db=db,
-                max_cases_per_scene=max_cases_per_scene,
+                max_cases_per_scene=per_scene_limits[i] if i < len(per_scene_limits) else None,
                 max_retries=2,
             )
             # 校验并归一化 scene_index
@@ -791,6 +1129,15 @@ def generate_test_cases_for_outline(
     if not generated_cases:
         _update_outline(db, outline_id, status="failed", error_message="所有场景生成失败")
         return ""
+
+    before_global_dedup = len(generated_cases)
+    generated_cases = _deduplicate_cases(generated_cases, threshold=0.82)
+    if len(generated_cases) < before_global_dedup:
+        print(
+            f"[GEN_BATCH] outline_id={outline_id}, global dedup removed "
+            f"{before_global_dedup - len(generated_cases)} case(s)"
+        )
+        _update_outline(db, outline_id, generated_count=len(generated_cases))
 
     # 持久化到 test_cases 表
     try:
