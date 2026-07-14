@@ -213,6 +213,26 @@ def seed_data(db):
                         ("knowledge:chat", "智能对话", PermissionAction.CREATE),
                     ],
                 },
+                {
+                    "name": "RAG 评估",
+                    "path": "/knowledge/eval",
+                    "component": "RAGEval",
+                    "icon": "BarChartOutlined",
+                    "sort_order": 4,
+                    "permissions": [
+                        ("knowledge:eval", "RAG 评估", PermissionAction.CREATE),
+                    ],
+                },
+                {
+                    "name": "Wiki 知识库",
+                    "path": "/knowledge/wiki",
+                    "component": "Wiki",
+                    "icon": "ReadOutlined",
+                    "sort_order": 5,
+                    "permissions": [
+                        ("document:view", "查看 Wiki", PermissionAction.VIEW),
+                    ],
+                },
             ],
         },
         {
@@ -304,6 +324,26 @@ def seed_data(db):
                     "sort_order": 3,
                     "permissions": [
                         ("audit:view", "查看审计日志", PermissionAction.VIEW),
+                    ],
+                },
+            ],
+        },
+        {
+            "name": "自动化测试",
+            "path": "/auto-test",
+            "icon": "RobotOutlined",
+            "sort_order": 5,
+            "children": [
+                {
+                    "name": "测试报告",
+                    "path": "/auto-test/reports",
+                    "component": "AutoTestManage",
+                    "icon": "FileTextOutlined",
+                    "sort_order": 1,
+                    "permissions": [
+                        ("auto_test:view", "查看测试报告", PermissionAction.VIEW),
+                        ("auto_test:execute", "执行自动化测试", PermissionAction.CREATE),
+                        ("auto_test:delete", "删除测试报告", PermissionAction.DELETE),
                     ],
                 },
             ],

@@ -6,10 +6,14 @@ from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
 
 from app.core.config import settings
+from app.core.logging import configure_logging
 from app.db.base import Base
 from app.db.session import engine
-from app.api import auth, users, roles, documents, rag, testcases, dashboard, rule_templates, audit_logs, skills
+from app.api import auth, users, roles, documents, rag, testcases, dashboard, rule_templates, audit_logs, skills, auto_test, evaluation, wiki
 
+
+# Configure logging first
+configure_logging()
 
 # Ensure directories exist
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
@@ -61,7 +65,10 @@ app.include_router(testcases.router)
 app.include_router(skills.router)
 app.include_router(rule_templates.router)
 app.include_router(audit_logs.router)
+app.include_router(auto_test.router)
 app.include_router(dashboard.router)
+app.include_router(evaluation.router)
+app.include_router(wiki.router)
 
 # Static files for uploads
 if os.path.exists(settings.UPLOAD_DIR):

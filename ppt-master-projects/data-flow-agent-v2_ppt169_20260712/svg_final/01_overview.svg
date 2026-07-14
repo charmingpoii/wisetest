@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#195FEF" />
+      <stop offset="100%" stop-color="#4472C4" />
+    </linearGradient>
+    <filter id="cardShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.08" />
+    </filter>
+    <marker id="arrowHead" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#195FEF" />
+    </marker>
+    <marker id="arrowHeadWarn" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#ED7D31" />
+    </marker>
+  </defs>
+  <rect width="1280" height="720" fill="#FFFFFF" />
+  <text x="80" y="70" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="34" font-weight="bold" fill="url(#titleGrad)">数据加工流程 × 多 Agent 协同</text>
+  <text x="80" y="102" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="15" fill="#555555">基于 RAG + Skills + Rules + LLM 的测试用例生成平台</text>
+  <line x1="80" y1="118" x2="220" y2="118" stroke="#195FEF" stroke-width="3" />
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M153,167 H367 A8,8 0 0 1 375,175 V267 A8,8 0 0 1 367,275 H153 A8,8 0 0 1 145,267 V175 A8,8 0 0 1 153,167 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M152,165 H366 A8,8 0 0 1 374,173 V265 A8,8 0 0 1 366,273 H152 A8,8 0 0 1 144,265 V173 A8,8 0 0 1 152,165 Z" />
+  <path fill="#195FEF" d="M146.50,165 H146.50 A2.50,8 0 0 1 149,173 V265 A2.50,8 0 0 1 146.50,273 H146.50 A2.50,8 0 0 1 144,265 V173 A2.50,8 0 0 1 146.50,165 Z" />
+  <text x="162.0" y="193" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#777777">STEP 01</text>
+  <text x="162.0" y="221" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">源文档上传</text>
+  <text x="162.0" y="245" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#195FEF">ParserAgent</text>
+  <text x="162.0" y="263" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" fill="#777777">输入准备</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M407,167 H621 A8,8 0 0 1 629,175 V267 A8,8 0 0 1 621,275 H407 A8,8 0 0 1 399,267 V175 A8,8 0 0 1 407,167 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M406,165 H620 A8,8 0 0 1 628,173 V265 A8,8 0 0 1 620,273 H406 A8,8 0 0 1 398,265 V173 A8,8 0 0 1 406,165 Z" />
+  <path fill="#195FEF" d="M400.50,165 H400.50 A2.50,8 0 0 1 403,173 V265 A2.50,8 0 0 1 400.50,273 H400.50 A2.50,8 0 0 1 398,265 V173 A2.50,8 0 0 1 400.50,165 Z" />
+  <text x="416.0" y="193" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#777777">STEP 02</text>
+  <text x="416.0" y="221" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">测试大纲解析</text>
+  <text x="416.0" y="245" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#195FEF">ParserAgent</text>
+  <text x="416.0" y="263" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" fill="#777777">结构化转换</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M661,167 H875 A8,8 0 0 1 883,175 V267 A8,8 0 0 1 875,275 H661 A8,8 0 0 1 653,267 V175 A8,8 0 0 1 661,167 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M660,165 H874 A8,8 0 0 1 882,173 V265 A8,8 0 0 1 874,273 H660 A8,8 0 0 1 652,265 V173 A8,8 0 0 1 660,165 Z" />
+  <path fill="#6366F1" d="M654.50,165 H654.50 A2.50,8 0 0 1 657,173 V265 A2.50,8 0 0 1 654.50,273 H654.50 A2.50,8 0 0 1 652,265 V173 A2.50,8 0 0 1 654.50,165 Z" />
+  <text x="670.0" y="193" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#777777">STEP 03</text>
+  <text x="670.0" y="221" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">RAG 知识检索</text>
+  <text x="670.0" y="245" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#6366F1">RetrieverAgent</text>
+  <text x="670.0" y="263" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" fill="#777777">按需检索</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M915,167 H1129 A8,8 0 0 1 1137,175 V267 A8,8 0 0 1 1129,275 H915 A8,8 0 0 1 907,267 V175 A8,8 0 0 1 915,167 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M914,165 H1128 A8,8 0 0 1 1136,173 V265 A8,8 0 0 1 1128,273 H914 A8,8 0 0 1 906,265 V173 A8,8 0 0 1 914,165 Z" />
+  <path fill="#70AD47" d="M908.50,165 H908.50 A2.50,8 0 0 1 911,173 V265 A2.50,8 0 0 1 908.50,273 H908.50 A2.50,8 0 0 1 906,265 V173 A2.50,8 0 0 1 908.50,165 Z" />
+  <text x="924.0" y="193" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#777777">STEP 04</text>
+  <text x="924.0" y="221" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">Skills 专业赋能</text>
+  <text x="924.0" y="245" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#70AD47">GeneratorAgent</text>
+  <text x="924.0" y="263" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" fill="#777777">提示增强</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M153,303 H367 A8,8 0 0 1 375,311 V403 A8,8 0 0 1 367,411 H153 A8,8 0 0 1 145,403 V311 A8,8 0 0 1 153,303 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M152,301 H366 A8,8 0 0 1 374,309 V401 A8,8 0 0 1 366,409 H152 A8,8 0 0 1 144,401 V309 A8,8 0 0 1 152,301 Z" />
+  <path fill="#ED7D31" d="M146.50,301 H146.50 A2.50,8 0 0 1 149,309 V401 A2.50,8 0 0 1 146.50,409 H146.50 A2.50,8 0 0 1 144,401 V309 A2.50,8 0 0 1 146.50,301 Z" />
+  <text x="162.0" y="329" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#777777">STEP 05</text>
+  <text x="162.0" y="357" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">Rules 规则校验</text>
+  <text x="162.0" y="381" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#ED7D31">ReviewerAgent</text>
+  <text x="162.0" y="399" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" fill="#777777">硬规则门控</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M407,303 H621 A8,8 0 0 1 629,311 V403 A8,8 0 0 1 621,411 H407 A8,8 0 0 1 399,403 V311 A8,8 0 0 1 407,303 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M406,301 H620 A8,8 0 0 1 628,309 V401 A8,8 0 0 1 620,409 H406 A8,8 0 0 1 398,401 V309 A8,8 0 0 1 406,301 Z" />
+  <path fill="#70AD47" d="M400.50,301 H400.50 A2.50,8 0 0 1 403,309 V401 A2.50,8 0 0 1 400.50,409 H400.50 A2.50,8 0 0 1 398,401 V309 A2.50,8 0 0 1 400.50,301 Z" />
+  <text x="416.0" y="329" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#777777">STEP 06</text>
+  <text x="416.0" y="357" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">LLM 智能生成</text>
+  <text x="416.0" y="381" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#70AD47">GeneratorAgent</text>
+  <text x="416.0" y="399" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" fill="#777777">创造性生成</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M661,303 H875 A8,8 0 0 1 883,311 V403 A8,8 0 0 1 875,411 H661 A8,8 0 0 1 653,403 V311 A8,8 0 0 1 661,303 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M660,301 H874 A8,8 0 0 1 882,309 V401 A8,8 0 0 1 874,409 H660 A8,8 0 0 1 652,401 V309 A8,8 0 0 1 660,301 Z" />
+  <path fill="#4472C4" d="M654.50,301 H654.50 A2.50,8 0 0 1 657,309 V401 A2.50,8 0 0 1 654.50,409 H654.50 A2.50,8 0 0 1 652,401 V309 A2.50,8 0 0 1 654.50,301 Z" />
+  <text x="670.0" y="329" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#777777">STEP 07</text>
+  <text x="670.0" y="357" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">结构化输出</text>
+  <text x="670.0" y="381" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#4472C4">FormatterAgent</text>
+  <text x="670.0" y="399" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" fill="#777777">清洗/去重/落地</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M915,303 H1129 A8,8 0 0 1 1137,311 V403 A8,8 0 0 1 1129,411 H915 A8,8 0 0 1 907,403 V311 A8,8 0 0 1 915,303 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M914,301 H1128 A8,8 0 0 1 1136,309 V401 A8,8 0 0 1 1128,409 H914 A8,8 0 0 1 906,401 V309 A8,8 0 0 1 914,301 Z" />
+  <path fill="#4472C4" d="M908.50,301 H908.50 A2.50,8 0 0 1 911,309 V401 A2.50,8 0 0 1 908.50,409 H908.50 A2.50,8 0 0 1 906,401 V309 A2.50,8 0 0 1 908.50,301 Z" />
+  <text x="924.0" y="329" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#777777">STEP 08</text>
+  <text x="924.0" y="357" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">Excel 标准导出</text>
+  <text x="924.0" y="381" font-family="Consolas, Courier New, monospace" font-size="12" font-weight="bold" fill="#4472C4">FormatterAgent</text>
+  <text x="924.0" y="399" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" fill="#777777">标准交付</text>
+  <line x1="378.0" y1="219.0" x2="390.0" y2="219.0" stroke="#195FEF" stroke-width="2" marker-end="url(#arrowHead)" />
+  <line x1="632.0" y1="219.0" x2="644.0" y2="219.0" stroke="#195FEF" stroke-width="2" marker-end="url(#arrowHead)" />
+  <line x1="886.0" y1="219.0" x2="898.0" y2="219.0" stroke="#195FEF" stroke-width="2" marker-end="url(#arrowHead)" />
+  <line x1="1021.0" y1="279" x2="1021.0" y2="291" stroke="#195FEF" stroke-width="2" marker-end="url(#arrowHead)" />
+  <line x1="378.0" y1="355.0" x2="390.0" y2="355.0" stroke="#195FEF" stroke-width="2" marker-end="url(#arrowHead)" />
+  <line x1="632.0" y1="355.0" x2="644.0" y2="355.0" stroke="#195FEF" stroke-width="2" marker-end="url(#arrowHead)" />
+  <line x1="886.0" y1="355.0" x2="898.0" y2="355.0" stroke="#195FEF" stroke-width="2" marker-end="url(#arrowHead)" />
+  <path d="M 513.0 419 L 513.0 435 L 259.0 435 L 259.0 419" fill="none" stroke="#ED7D31" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arrowHeadWarn)" />
+  <path fill="#ED7D31" fill-opacity="0.1" stroke="#ED7D31" stroke-width="1" stroke-opacity="0.7" d="M302,432 H470 A11,11 0 0 1 481,443 V443 A11,11 0 0 1 470,454 H302 A11,11 0 0 1 291,443 V443 A11,11 0 0 1 302,432 Z" />
+  <text x="386.0" y="447" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" font-weight="bold" fill="#ED7D31">ReviewerAgent · 最多 2 轮循环</text>
+  <path fill="#F5F7FA" stroke="#E0E0E0" stroke-width="1" d="M266,629 H1014 A21,21 0 0 1 1035,650 V650 A21,21 0 0 1 1014,671 H266 A21,21 0 0 1 245,650 V650 A21,21 0 0 1 266,629 Z" />
+  <text x="262.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#195FEF">ParserAgent</text>
+  <text x="361.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#777777"> → </text>
+  <text x="388.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#06B6D4">PlannerAgent</text>
+  <text x="496.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#777777"> → </text>
+  <text x="523.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#6366F1">RetrieverAgent</text>
+  <text x="649.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#777777"> → </text>
+  <text x="676.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#70AD47">GeneratorAgent</text>
+  <text x="802.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#777777"> ↔ </text>
+  <text x="829.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#ED7D31">ReviewerAgent</text>
+  <text x="946.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#777777"> → </text>
+  <text x="973.0" y="655" font-family="Consolas, Courier New, monospace" font-size="14" font-weight="bold" fill="#4472C4">FormatterAgent</text>
+  <text x="1230" y="698" text-anchor="end" font-family="Consolas, Courier New, monospace" font-size="10" fill="#777777">WiseTest · AI 测试平台</text>
+</svg>

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#195FEF"/>
+      <stop offset="100%" stop-color="#4472C4"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrowHead" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#195FEF"/>
+    </marker>
+    <marker id="arrowHeadWarn" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#ED7D31"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="720" fill="#FFFFFF"/>
+  <text x="80" y="65" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="32" font-weight="bold" fill="url(#titleGrad)">知识增强与智能生成</text>
+  <line x1="80" y1="108" x2="200" y2="108" stroke="#195FEF" stroke-width="3"/>
+  <rect x="73.0" y="147" width="360" height="220" rx="10" fill="#FFFFFF" filter="url(#cardShadow)"/>
+  <rect x="72.0" y="145" width="360" height="220" rx="10" fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1"/>
+  <rect x="72.0" y="145" width="6" height="220" rx="10" fill="#6366F1"/>
+  <rect x="94.0" y="161" width="46" height="20" rx="10" fill="#6366F1" fill-opacity="0.12"/>
+  <text x="117.0" y="175" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#6366F1">STEP 04</text>
+  <text x="154.0" y="177" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">RAG 知识检索</text>
+  <rect x="306.0" y="161" width="110" height="22" rx="11" fill="#6366F1" fill-opacity="0.1" stroke="#6366F1" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="361.0" y="176" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#6366F1">RetrieverAgent Agent</text>
+  <text x="94.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#6366F1">输入：</text>
+  <text x="142.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">PlannerAgent 标记 need_retrieval 的场景</text>
+  <text x="94.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#6366F1">处理：</text>
+  <text x="142.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">rag_service + retrieval/registry 支持</text>
+  <text x="142.0" y="249" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">dense / hybrid 策略，ChromaDB + Ollama</text>
+  <text x="142.0" y="267" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">embedding</text>
+  <text x="94.0" y="291" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#6366F1">输出：</text>
+  <text x="142.0" y="291" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">state.knowledge 每个场景的业务上下文</text>
+  <text x="94.0" y="315" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#6366F1">协作价值：</text>
+  <text x="142.0" y="315" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">为生成环节补充业务知识，避免凭记忆瞎编</text>
+  <rect x="461.0" y="147" width="360" height="220" rx="10" fill="#FFFFFF" filter="url(#cardShadow)"/>
+  <rect x="460.0" y="145" width="360" height="220" rx="10" fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1"/>
+  <rect x="460.0" y="145" width="6" height="220" rx="10" fill="#70AD47"/>
+  <rect x="482.0" y="161" width="46" height="20" rx="10" fill="#70AD47" fill-opacity="0.12"/>
+  <text x="505.0" y="175" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#70AD47">STEP 05</text>
+  <text x="542.0" y="177" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">Skills 专业赋能</text>
+  <rect x="694.0" y="161" width="110" height="22" rx="11" fill="#70AD47" fill-opacity="0.1" stroke="#70AD47" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="749.0" y="176" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#70AD47">GeneratorAgent Agent</text>
+  <text x="482.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#70AD47">输入：</text>
+  <text x="530.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">用户选中的 Skill 集合</text>
+  <text x="482.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#70AD47">处理：</text>
+  <text x="530.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">_load_skills_content() 把</text>
+  <text x="530.0" y="249" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">test-case-generator / reviewer /</text>
+  <text x="530.0" y="267" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">optimizer / outline-parser 追加到 system</text>
+  <text x="530.0" y="285" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">prompt</text>
+  <text x="482.0" y="309" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#70AD47">输出：</text>
+  <text x="530.0" y="309" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">带领域专家经验的生成上下文</text>
+  <text x="482.0" y="333" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#70AD47">协作价值：</text>
+  <text x="530.0" y="333" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">把可配置、可版本化的专家经验注入 LLM</text>
+  <rect x="849.0" y="147" width="360" height="220" rx="10" fill="#FFFFFF" filter="url(#cardShadow)"/>
+  <rect x="848.0" y="145" width="360" height="220" rx="10" fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1"/>
+  <rect x="848.0" y="145" width="6" height="220" rx="10" fill="#70AD47"/>
+  <rect x="870.0" y="161" width="46" height="20" rx="10" fill="#70AD47" fill-opacity="0.12"/>
+  <text x="893.0" y="175" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#70AD47">STEP 06</text>
+  <text x="930.0" y="177" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">LLM 智能生成</text>
+  <rect x="1082.0" y="161" width="110" height="22" rx="11" fill="#70AD47" fill-opacity="0.1" stroke="#70AD47" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="1137.0" y="176" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#70AD47">GeneratorAgent Agent</text>
+  <text x="870.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#70AD47">输入：</text>
+  <text x="918.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">scenes + plan + knowledge + reviews +</text>
+  <text x="918.0" y="225" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">Skills + Rules</text>
+  <text x="870.0" y="249" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#70AD47">处理：</text>
+  <text x="918.0" y="249" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">按场景并行调用 LLM，async Semaphore</text>
+  <text x="918.0" y="267" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">控制并发；rag_service.llm_gen + structured</text>
+  <text x="918.0" y="285" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">LLM</text>
+  <text x="870.0" y="309" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#70AD47">输出：</text>
+  <text x="918.0" y="309" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">state.cases 每个场景的测试用例列表</text>
+  <text x="870.0" y="333" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#70AD47">协作价值：</text>
+  <text x="918.0" y="333" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">按上游策略和知识上下文创造性生成用例</text>
+  <text x="1230" y="702" text-anchor="end" font-family="Consolas, Courier New, monospace" font-size="10" fill="#777777">WiseTest · AI 测试平台 · 第 3 页</text>
+</svg>

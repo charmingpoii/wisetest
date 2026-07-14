@@ -1,5 +1,70 @@
 import request from './request';
 
+export const createOutlineAgentic = (
+  data: {
+    title: string;
+    file?: File | null;
+    supplement?: string;
+    categoryIds?: number[];
+    ruleTemplateId?: number | null;
+    skillIds?: number[];
+  },
+  onProgress?: (percent: number) => void
+) => {
+  const formData = new FormData();
+  formData.append('title', data.title);
+  if (data.file) formData.append('file', data.file);
+  if (data.supplement) formData.append('supplement', data.supplement);
+  if (data.categoryIds && data.categoryIds.length > 0) {
+    formData.append('category_ids', JSON.stringify(data.categoryIds));
+  }
+  if (data.ruleTemplateId != null) {
+    formData.append('rule_template_id', String(data.ruleTemplateId));
+  }
+  if (data.skillIds && data.skillIds.length > 0) {
+    formData.append('skill_ids', JSON.stringify(data.skillIds));
+  }
+  return request.post('/testcases/outlines/create-agentic', formData, {
+    onUploadProgress: (e: any) => {
+      if (e.total && onProgress) {
+        onProgress(Math.round((e.loaded * 100) / e.total));
+      }
+    },
+  });
+};
+
+export const startAgenticGeneration = (
+  outlineId: number,
+  params?: {
+    ruleTemplateId?: number | null;
+    skillIds?: number[];
+    maxReviewRounds?: number;
+    enablePlanner?: boolean;
+    enableReviewer?: boolean;
+  }
+) => {
+  const formData = new FormData();
+  if (params?.ruleTemplateId != null) {
+    formData.append('rule_template_id', String(params.ruleTemplateId));
+  }
+  if (params?.skillIds && params.skillIds.length > 0) {
+    formData.append('skill_ids', JSON.stringify(params.skillIds));
+  }
+  if (params?.maxReviewRounds != null) {
+    formData.append('max_review_rounds', String(params.maxReviewRounds));
+  }
+  if (params?.enablePlanner != null) {
+    formData.append('enable_planner', String(params.enablePlanner));
+  }
+  if (params?.enableReviewer != null) {
+    formData.append('enable_reviewer', String(params.enableReviewer));
+  }
+  return request.post(`/testcases/outlines/${outlineId}/generate-agentic`, formData);
+};
+
+export const getGenerationRun = (runId: number) =>
+  request.get(`/testcases/generation-runs/${runId}`);
+
 export const createOutline = (
   data: {
     title: string;
@@ -110,4 +175,18 @@ export const finishOutlineReview = (outlineId: number, approvalStatus: 'approved
   const formData = new FormData();
   formData.append('approval_status', approvalStatus);
   return request.post(`/testcases/outlines/${outlineId}/finish-review`, formData);
+};
+
+// 按指令重新生成单条用例（就地更新）
+export const regenerateTestCase = (caseId: number, instruction: string) => {
+  const formData = new FormData();
+  formData.append('instruction', instruction);
+  return request.post(`/testcases/test-cases/${caseId}/regenerate`, formData);
+};
+
+// 按指令对某个测试点（场景）重新生成用例（替换该测试点下全部用例）
+export const regenerateScene = (outlineId: number, sceneIndex: number, instruction: string) => {
+  const formData = new FormData();
+  formData.append('instruction', instruction);
+  return request.post(`/testcases/outlines/${outlineId}/scenes/${sceneIndex}/regenerate`, formData);
 };

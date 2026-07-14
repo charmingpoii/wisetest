@@ -1,0 +1,82 @@
+---
+project: data-flow-agent-v3
+format: ppt169
+dimensions: 1280x720
+viewbox: 0 0 1280 720
+pages: 4
+lang: zh
+---
+
+# spec_lock
+
+- mode: briefing
+- visual_style: swiss-minimal
+
+## colors
+
+- background: #FFFFFF
+- secondary_bg: #F5F7FA
+- primary: #195FEF
+- accent: #ED7D31
+- secondary_accent: #4472C4
+- body_text: #1A1A1A
+- secondary_text: #555555
+- tertiary_text: #777777
+- border: #E0E0E0
+- module_label: #64748B
+- success: #70AD47
+- warning: #ED7D31
+- planner: #06B6D4
+- retriever: #6366F1
+- generator: #10B981
+- reviewer: #F59E0B
+
+## typography
+
+- title_family: "Microsoft YaHei", "PingFang SC", Calibri, sans-serif
+- body_family: "Microsoft YaHei", "PingFang SC", Calibri, sans-serif
+- code_family: Consolas, "Courier New", monospace
+- body_size: 16
+- sizes:
+  - annotation: 10
+  - badge: 11
+  - small: 12
+  - label: 13
+  - pipeline: 14
+  - body: 16
+  - card_title: 17
+  - card_title_large: 18
+  - section_title: 20
+  - page_title: 24
+  - title_large: 32
+  - title: 34
+
+## icons
+
+- library: tabler-outline
+- stroke_width: 1.5
+
+## images
+
+- none
+
+## page_1
+
+- title: 数据加工流程 × 多 Agent 协同
+- subtitle: 基于 RAG + Skills + Rules + LLM 的测试用例生成平台
+- page_rhythm: anchor
+
+## page_2
+
+- title: 输入解析与策略规划
+- page_rhythm: anchor
+
+## page_3
+
+- title: 知识增强与智能生成
+- page_rhythm: anchor
+
+## page_4
+
+- title: 校验与交付
+- page_rhythm: anchor

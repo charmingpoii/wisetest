@@ -1,17 +1,18 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Drawer, Button, Table, Tag, Space, Select, message, Row, Col,
-  Typography, Card, Popconfirm, Collapse, Alert, Tree, Checkbox, Modal,
+  Typography, Card, Popconfirm, Collapse, Alert, Tree, Checkbox, Modal, Input,
 } from 'antd';
 import type { TableRowSelection } from 'antd/es/table/interface';
 import type { DataNode } from 'antd/es/tree';
 import {
-  CheckOutlined, CloseOutlined, CheckCircleOutlined, CloseCircleOutlined,
-  ExclamationCircleOutlined,
+  CloseOutlined, CheckCircleOutlined, CloseCircleOutlined,
+  ExclamationCircleOutlined, ReloadOutlined, UndoOutlined,
 } from '@ant-design/icons';
 import {
   getOutlineScenes, getOutlineTestCases, matchTestCase,
   approveTestCase, batchApproveTestCases, finishOutlineReview,
+  regenerateTestCase, regenerateScene,
 } from '@/api/testcase';
 import ActionButtonGroup from '@/components/ActionButtonGroup';
 
@@ -68,6 +69,13 @@ export default function TestCaseReviewDrawer({
   const [activeKeys, setActiveKeys] = useState<(number | string)[]>([]);
   const [expandedTreeKeys, setExpandedTreeKeys] = useState<string[]>([]);
   const [allScenesModalOpen, setAllScenesModalOpen] = useState(false);
+
+  // 重新生成指令弹窗（单条用例 / 单测试点共用）
+  const [regenTarget, setRegenTarget] = useState<
+    { type: 'case'; id: number; title: string } | { type: 'scene'; sceneIndex: number; scene: string } | null
+  >(null);
+  const [regenInstruction, setRegenInstruction] = useState('');
+  const [regenLoading, setRegenLoading] = useState(false);
 
   const fetchData = useCallback(async () => {
     if (!outlineId) return;
@@ -167,13 +175,32 @@ export default function TestCaseReviewDrawer({
     [scenes, sceneStats]
   );
 
+  const handleJumpToScene = (sceneIndex: number) => {
+    // 展开对应折叠面板
+    setActiveKeys((prev) => (prev.includes(sceneIndex) ? prev : [...prev, sceneIndex]));
+    // 展开左侧树节点
+    setExpandedTreeKeys((prev) => {
+      const key = `scene-${sceneIndex}`;
+      return prev.includes(key) ? prev : [...prev, key];
+    });
+    // 平滑滚动到场景标题
+    setTimeout(() => {
+      document
+        .getElementById(`scene-header-${sceneIndex}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 50);
+  };
+
   const handleMatch = async (caseId: number, sceneIndex: number) => {
     try {
-      const res = await matchTestCase(caseId, sceneIndex);
-      const updated = res?.data?.data || res?.data;
+      // 拦截器已解包，res 即用例对象本身（含新的 scene_index/match_status/matched_by）
+      const updated = await matchTestCase(caseId, sceneIndex);
       setCases((prev) =>
         prev.map((c) => (c.id === caseId ? { ...c, ...updated } : c))
       );
+      // 确保目标分组面板展开，避免用例“移动后看不到”（additive，不收起其它面板）
+      const targetKey: number | string = sceneIndex === -1 ? 'unmatched' : sceneIndex;
+      setActiveKeys((prev) => (prev.includes(targetKey) ? prev : [...prev, targetKey]));
       message.success('匹配已更新');
     } catch (e: any) {
       message.error(e?.response?.data?.detail || '匹配失败');
@@ -189,6 +216,37 @@ export default function TestCaseReviewDrawer({
       message.success('审批已更新');
     } catch (e: any) {
       message.error(e?.response?.data?.detail || '审批失败');
+    }
+  };
+
+  const openRegenCase = (record: TestCaseItem) => {
+    setRegenTarget({ type: 'case', id: record.id, title: record.title });
+    setRegenInstruction('');
+  };
+
+  const openRegenScene = (s: Scene) => {
+    setRegenTarget({ type: 'scene', sceneIndex: s.index, scene: s.scene });
+    setRegenInstruction('');
+  };
+
+  const handleRegenConfirm = async () => {
+    if (!regenTarget) return;
+    setRegenLoading(true);
+    try {
+      if (regenTarget.type === 'case') {
+        await regenerateTestCase(regenTarget.id, regenInstruction);
+        message.success('用例已重新生成');
+      } else if (outlineId != null) {
+        const res = await regenerateScene(outlineId, regenTarget.sceneIndex, regenInstruction);
+        message.success(res?.data?.message || res?.message || '测试点已重新生成');
+      }
+      setRegenTarget(null);
+      setRegenInstruction('');
+      await fetchData();
+    } catch (e: any) {
+      message.error(e?.response?.data?.detail || '重新生成失败');
+    } finally {
+      setRegenLoading(false);
     }
   };
 
@@ -224,8 +282,8 @@ export default function TestCaseReviewDrawer({
       );
       const updatedMap = new Map<number, any>();
       selectedRowKeys.forEach((id, idx) => {
-        const res = results[idx];
-        const updated = res?.data?.data || res?.data;
+        // 拦截器已解包，results[idx] 即用例对象本身
+        const updated = results[idx];
         if (updated) {
           updatedMap.set(id as number, updated);
         }
@@ -236,6 +294,9 @@ export default function TestCaseReviewDrawer({
           return updated ? { ...c, ...updated } : c;
         })
       );
+      // 确保目标分组面板展开
+      const targetKey: number | string = sceneIndex === -1 ? 'unmatched' : sceneIndex;
+      setActiveKeys((prev) => (prev.includes(targetKey) ? prev : [...prev, targetKey]));
       setSelectedRowKeys([]);
       message.success('批量匹配成功');
     } catch (e: any) {
@@ -319,30 +380,42 @@ export default function TestCaseReviewDrawer({
       {
         title: '操作',
         key: 'action',
-        width: 120,
+        width: 170,
         render: (_: any, record: TestCaseItem) => (
           <ActionButtonGroup
-            actions={[
-              {
-                key: 'approve',
-                icon: <CheckOutlined />,
-                label: '通过',
-                onClick: () => handleApprove(record.id, 'approved'),
-                disabled: record.approval_status === 'approved',
-                confirmTitle: '确认通过此用例？',
-              },
-            ]}
-            moreActions={[
-              {
-                key: 'reject',
-                icon: <CloseOutlined />,
-                label: '驳回',
-                danger: true,
-                onClick: () => handleApprove(record.id, 'rejected'),
-                disabled: record.approval_status === 'rejected',
-                confirmTitle: '确认驳回此用例？',
-              },
-            ]}
+            actions={
+              record.approval_status === 'rejected'
+                ? [
+                    {
+                      key: 'restore',
+                      icon: <UndoOutlined />,
+                      label: '恢复',
+                      onClick: () => handleApprove(record.id, 'approved'),
+                    },
+                    {
+                      key: 'regenerate',
+                      icon: <ReloadOutlined />,
+                      label: '重新生成',
+                      onClick: () => openRegenCase(record),
+                    },
+                  ]
+                : [
+                    {
+                      key: 'reject',
+                      icon: <CloseOutlined />,
+                      label: '驳回',
+                      danger: true,
+                      onClick: () => handleApprove(record.id, 'rejected'),
+                      confirmTitle: '确认驳回此用例？',
+                    },
+                    {
+                      key: 'regenerate',
+                      icon: <ReloadOutlined />,
+                      label: '重新生成',
+                      onClick: () => openRegenCase(record),
+                    },
+                  ]
+            }
           />
         ),
       },
@@ -491,6 +564,17 @@ export default function TestCaseReviewDrawer({
             <Tag color="error">驳回 {stats.rejected}</Tag>
           </Space>
         )}
+        <Button
+          size="small"
+          icon={<ReloadOutlined />}
+          style={{ marginLeft: 'auto' }}
+          onClick={(e) => {
+            e.stopPropagation();
+            openRegenScene(s);
+          }}
+        >
+          重新生成
+        </Button>
       </div>
     );
   };
@@ -596,7 +680,20 @@ export default function TestCaseReviewDrawer({
               showIcon
               style={{ marginBottom: 16 }}
               message={`有 ${uncoveredScenes.length} 个测试点尚未生成用例，请检查是否遗漏`}
-              description={uncoveredScenes.map((s) => `[${s.index}] ${s.scene}`).join('、')}
+              description={
+                <Space wrap>
+                  {uncoveredScenes.map((s) => (
+                    <Button
+                      key={s.index}
+                      type="link"
+                      size="small"
+                      onClick={() => handleJumpToScene(s.index)}
+                    >
+                      [{s.index}] {s.scene}
+                    </Button>
+                  ))}
+                </Space>
+              }
             />
           )}
 
@@ -615,19 +712,19 @@ export default function TestCaseReviewDrawer({
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <Text strong>已选择 {selectedRowKeys.length} 条用例</Text>
                 <Popconfirm
-                  title="确认批量通过？"
-                  onConfirm={() => handleBatchApprove('approved')}
-                >
-                  <Button size="small" type="primary" icon={<CheckOutlined />} loading={submitting}>
-                    批量通过
-                  </Button>
-                </Popconfirm>
-                <Popconfirm
                   title="确认批量驳回？"
                   onConfirm={() => handleBatchApprove('rejected')}
                 >
                   <Button size="small" danger icon={<CloseOutlined />} loading={submitting}>
                     批量驳回
+                  </Button>
+                </Popconfirm>
+                <Popconfirm
+                  title="确认批量恢复为已通过？"
+                  onConfirm={() => handleBatchApprove('approved')}
+                >
+                  <Button size="small" icon={<UndoOutlined />} loading={submitting}>
+                    批量恢复
                   </Button>
                 </Popconfirm>
                 <Select
@@ -699,6 +796,36 @@ export default function TestCaseReviewDrawer({
             </div>
           ))}
         </div>
+      </Modal>
+
+      <Modal
+        title={regenTarget?.type === 'scene' ? '重新生成该测试点的用例' : '重新生成此用例'}
+        open={regenTarget != null}
+        onCancel={() => { setRegenTarget(null); setRegenInstruction(''); }}
+        onOk={handleRegenConfirm}
+        confirmLoading={regenLoading}
+        okText="重新生成"
+        cancelText="取消"
+        width={560}
+        destroyOnClose
+      >
+        {regenTarget && (
+          <div style={{ marginBottom: 12 }}>
+            <Text type="secondary">
+              {regenTarget.type === 'scene'
+                ? `测试点：[${regenTarget.sceneIndex}] ${regenTarget.scene}（将替换该测试点下全部用例）`
+                : `用例：${regenTarget.title}`}
+            </Text>
+          </div>
+        )}
+        <Input.TextArea
+          placeholder="可选：用一句话告诉 AI 如何重新生成，例如「补充越权访问校验」「步骤更细一点」「覆盖空值和超长输入边界」。留空则按原规则重新生成。"
+          value={regenInstruction}
+          onChange={(e) => setRegenInstruction(e.target.value)}
+          rows={5}
+          maxLength={2000}
+          showCount
+        />
       </Modal>
     </Drawer>
   );

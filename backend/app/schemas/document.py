@@ -43,6 +43,9 @@ class DocumentOut(DocumentBase):
     status: str
     chunk_count: int
     meta_info: Optional[Dict[str, Any]] = None
+    wiki_content: Optional[str] = None
+    wiki_status: Optional[str] = None
+    wiki_error_message: Optional[str] = None
     category_name: Optional[str] = None
     uploaded_by: Optional[int] = None
     error_message: Optional[str] = None
@@ -57,3 +60,11 @@ class DocumentCategoryUpdate(BaseModel):
 class DocumentList(BaseModel):
     total: int
     items: list
+
+
+class PreviewOut(BaseModel):
+    preview_type: str
+    url: Optional[str] = None
+    html: Optional[str] = None
+    content: Optional[str] = None
+    message: Optional[str] = None

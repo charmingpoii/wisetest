@@ -25,8 +25,20 @@ export const deleteDocument = (id: number) =>
 export const reindexDocument = (id: number) =>
   request.post(`/documents/${id}/reindex`);
 
+export const getDocumentWiki = (id: number) =>
+  request.get(`/documents/${id}/wiki`);
+
+export const convertDocumentWiki = (id: number) =>
+  request.post(`/documents/${id}/wiki/convert`);
+
 export const updateDocumentCategory = (id: number, categoryId: number | null) =>
   request.put(`/documents/${id}/category`, { category_id: categoryId });
+
+export const getDocumentPreview = (id: number) =>
+  request.get(`/documents/${id}/preview`);
+
+export const getDocumentPreviewFile = (id: number): Promise<Blob> =>
+  request.get(`/documents/${id}/preview/file`, { responseType: 'blob' });
 
 export const getCategoryTree = () =>
   request.get('/documents/categories/tree');

@@ -12,6 +12,7 @@ venv/
 env/
 .pytest_cache/
 .mypy_cache/
+backend/tests/generated/
 
 # ===== Node / 前端 =====
 node_modules/
@@ -37,3 +38,10 @@ Thumbs.db
 *.xlsx
 extracted_content.txt
 pptx_extracted.txt
+
+# ===== Claude 技能/本地资源 =====
+.claude/skills/ppt-master/
+
+# ===== 文档/其他本地文件（不入库）=====
+docs/
+otherfile/

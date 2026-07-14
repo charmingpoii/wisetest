@@ -3,7 +3,7 @@ import {
   Button, Modal, Form, Input, Select, Switch, Card, message,
 } from 'antd';
 import {
-  PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined,
+  PlusOutlined, EditOutlined, DeleteOutlined, SearchOutlined, EyeOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '@/stores/authStore';
 import { getUsers, createUser, updateUser, deleteUser } from '@/api/user';
@@ -18,6 +18,8 @@ export default function UserManage() {
   const [loading, setLoading] = useState(false);
   const [modalVisible, setModalVisible] = useState(false);
   const [editing, setEditing] = useState<any>(null);
+  const [detailVisible, setDetailVisible] = useState(false);
+  const [selectedUser, setSelectedUser] = useState<any>(null);
   const [form] = Form.useForm();
   const [keyword, setKeyword] = useState('');
   const { hasPermission } = useAuthStore();
@@ -55,6 +57,11 @@ export default function UserManage() {
       password: undefined,
     });
     setModalVisible(true);
+  };
+
+  const handleView = (record: any) => {
+    setSelectedUser(record);
+    setDetailVisible(true);
   };
 
   const handleDelete = async (id: number) => {
@@ -115,6 +122,12 @@ export default function UserManage() {
       render: (_: any, record: any) => (
         <ActionButtonGroup
           actions={[
+            {
+              key: 'view',
+              icon: <EyeOutlined />,
+              label: '查看',
+              onClick: () => handleView(record),
+            },
             hasPermission('user:update') && {
               key: 'edit',
               icon: <EditOutlined />,
@@ -172,7 +185,15 @@ export default function UserManage() {
         destroyOnClose
       >
         <Form form={form} layout="vertical">
-          <Form.Item name="username" label="用户名" rules={[{ required: true }]}>
+          <Form.Item
+            name="username"
+            label="用户名"
+            rules={[
+              { required: true, message: '请输入用户名' },
+              { min: 3, max: 20, message: '用户名长度为 3-20 位' },
+              { pattern: /^[a-zA-Z0-9]+$/, message: '用户名只能包含英文和数字' },
+            ]}
+          >
             <Input disabled={!!editing} />
           </Form.Item>
           <Form.Item name="full_name" label="姓名">
@@ -199,6 +220,43 @@ export default function UserManage() {
             <Switch />
           </Form.Item>
         </Form>
+      </Modal>
+      <Modal
+        title="用户详情"
+        open={detailVisible}
+        onCancel={() => setDetailVisible(false)}
+        footer={[
+          <Button key="close" onClick={() => setDetailVisible(false)}>关闭</Button>,
+        ]}
+      >
+        {selectedUser && (
+          <Form layout="vertical">
+            <Form.Item label="用户名">
+              <Input value={selectedUser.username} readOnly />
+            </Form.Item>
+            <Form.Item label="姓名">
+              <Input value={selectedUser.full_name || '-'} readOnly />
+            </Form.Item>
+            <Form.Item label="邮箱">
+              <Input value={selectedUser.email || '-'} readOnly />
+            </Form.Item>
+            <Form.Item label="角色">
+              <Input value={selectedUser.role?.name || '-'} readOnly />
+            </Form.Item>
+            <Form.Item label="状态">
+              <Switch checked={selectedUser.is_active} disabled size="small" />
+            </Form.Item>
+            <Form.Item label="是否超级管理员">
+              <Switch checked={selectedUser.is_superuser} disabled size="small" />
+            </Form.Item>
+            <Form.Item label="最后登录时间">
+              <Input value={selectedUser.last_login ? new Date(selectedUser.last_login).toLocaleString() : '-'} readOnly />
+            </Form.Item>
+            <Form.Item label="创建时间">
+              <Input value={selectedUser.created_at ? new Date(selectedUser.created_at).toLocaleString() : '-'} readOnly />
+            </Form.Item>
+          </Form>
+        )}
       </Modal>
     </div>
   );

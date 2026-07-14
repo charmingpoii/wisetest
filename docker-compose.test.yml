@@ -1,0 +1,38 @@
+services:
+  backend-test:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.test
+    container_name: smarttest_backend_test
+    environment:
+      DATABASE_URL: "sqlite:///:memory:"
+      CHROMA_PERSIST_DIR: "./data/chroma-test"
+      UPLOAD_DIR: "./uploads-test"
+      LLM_BASE_URL: "${LLM_BASE_URL:-https://aicode.cscec.com/v1}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_MODEL: "${LLM_MODEL:-deepseek-v4-pro}"
+      EMBEDDING_BASE_URL: "${EMBEDDING_BASE_URL:-http://host.docker.internal:11434/v1}"
+      EMBEDDING_MODEL: "${EMBEDDING_MODEL:-bge-m3}"
+      TEST_CASE_RULES_PATH: "/.ai/rules/ai_test_case_rules.md"
+    volumes:
+      - ./backend:/app
+      - ./.ai:/.ai
+    command: ["python", "-m", "pytest", "tests", "-q"]
+
+  backend-test-shell:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.test
+    container_name: smarttest_backend_test_shell
+    environment:
+      DATABASE_URL: "sqlite:///:memory:"
+      CHROMA_PERSIST_DIR: "./data/chroma-test"
+      UPLOAD_DIR: "./uploads-test"
+    volumes:
+      - ./backend:/app
+      - ./.ai:/.ai
+    command: ["bash"]
+    stdin_open: true
+    tty: true
+    profiles:
+      - "shell"

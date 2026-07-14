@@ -13,6 +13,7 @@ import {
   ExperimentOutlined,
   FileProtectOutlined,
   AuditOutlined,
+  ReadOutlined,
 } from '@ant-design/icons';
 
 const iconMap: Record<string, React.ReactNode> = {
@@ -26,6 +27,7 @@ const iconMap: Record<string, React.ReactNode> = {
   ExperimentOutlined: <ExperimentOutlined />,
   FileProtectOutlined: <FileProtectOutlined />,
   AuditOutlined: <AuditOutlined />,
+  ReadOutlined: <ReadOutlined />,
 };
 
 function buildMenuItems(menus: any[]): any[] {

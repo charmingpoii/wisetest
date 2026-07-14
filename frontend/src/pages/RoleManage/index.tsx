@@ -28,7 +28,7 @@ export default function RoleManage() {
   const [editing, setEditing] = useState<any>(null);
   const [assigningRole, setAssigningRole] = useState<any>(null);
   const [form] = Form.useForm();
-  const [selectedPermIds, setSelectedPermIds] = useState<number[]>([]);
+  const [selectedPermIds, setSelectedPermIds] = useState<(number | string)[]>([]);
   const { hasPermission } = useAuthStore();
 
   const fetchData = useCallback(async () => {
@@ -102,7 +102,9 @@ export default function RoleManage() {
   const handleSavePermissions = async () => {
     if (!assigningRole) return;
     try {
-      await assignRolePermissions(assigningRole.id, { permission_ids: selectedPermIds });
+      // Tree 的父节点（菜单分组）key 是字符串（如 menu-1），需要过滤掉，只保留真实权限 ID
+      const permissionIds = selectedPermIds.filter((id) => typeof id === 'number') as number[];
+      await assignRolePermissions(assigningRole.id, { permission_ids: permissionIds });
       message.success('权限分配成功');
       setPermModalVisible(false);
       fetchData();
@@ -228,7 +230,7 @@ export default function RoleManage() {
           treeData={permTreeData}
           checkedKeys={selectedPermIds}
           onCheck={(checked) => {
-            setSelectedPermIds(checked as number[]);
+            setSelectedPermIds(checked as (number | string)[]);
           }}
           defaultExpandAll
         />

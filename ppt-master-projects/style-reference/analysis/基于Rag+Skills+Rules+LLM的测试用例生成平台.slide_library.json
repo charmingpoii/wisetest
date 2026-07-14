@@ -1,0 +1,1938 @@
+{
+  "schema": "template_fill_pptx_library.v1",
+  "source_pptx": "D:\\CC\\CC-TEST\\docs\\基于Rag+Skills+Rules+LLM的测试用例生成平台.pptx",
+  "slide_count": 10,
+  "canvas_px": {
+    "width": 1707,
+    "height": 960
+  },
+  "slides": [
+    {
+      "slide_index": 1,
+      "page_type": "cover_candidate",
+      "text_summary": "慧测（WiseTest）\n——基于Rag+Skills+Rules+LLM的测试用例生成平台\n让测试设计从\"人工经验驱动\"走向\"AI知识驱动\"\nData Powers Value, Innovation Shapes Tomorrow\n申报单位：技术与大数据平台\n申 报 人：周宇康\n价值转化赛道",
+      "slots": [
+        {
+          "slot_id": "s01_sh4",
+          "role": "title_candidate",
+          "text": "慧测（WiseTest）\n——基于Rag+Skills+Rules+LLM的测试用例生成平台",
+          "paragraph_count": 2,
+          "geometry": {
+            "x": 161,
+            "y": 213,
+            "width": 1385,
+            "height": 187
+          },
+          "text_metrics": {
+            "font_size_px": 64.0,
+            "paragraph_count": 2
+          }
+        },
+        {
+          "slot_id": "s01_sh5",
+          "role": "label_candidate",
+          "text": "让测试设计从\"人工经验驱动\"走向\"AI知识驱动\"",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 413,
+            "width": 1200,
+            "height": 63
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s01_sh7",
+          "role": "label_candidate",
+          "text": "Data Powers Value, Innovation Shapes Tomorrow",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 520,
+            "width": 800,
+            "height": 40
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s01_sh16",
+          "role": "label_candidate",
+          "text": "申报单位：技术与大数据平台",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 587,
+            "width": 533,
+            "height": 47
+          },
+          "text_metrics": {
+            "font_size_px": 26.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s01_sh18",
+          "role": "label_candidate",
+          "text": "申 报 人：周宇康",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 647,
+            "width": 533,
+            "height": 47
+          },
+          "text_metrics": {
+            "font_size_px": 26.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s01_sh19",
+          "role": "label_candidate",
+          "text": "价值转化赛道",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 707,
+            "width": 400,
+            "height": 40
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        }
+      ],
+      "tables": [],
+      "charts": []
+    },
+    {
+      "slide_index": 2,
+      "page_type": "toc_candidate",
+      "text_summary": "CONTENTS\n目录\n01\n成果概况\n为什么做、做什么、为谁做\n02\n核心内容\n数据来源、技术架构、关键创新\n03\n商业价值\n落地成效、竞争壁垒、预期效益",
+      "slots": [
+        {
+          "slot_id": "s02_sh7",
+          "role": "title_candidate",
+          "text": "CONTENTS",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 387,
+            "y": 165,
+            "width": 342,
+            "height": 82
+          },
+          "text_metrics": {
+            "font_size_px": 56.93,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh8",
+          "role": "title_candidate",
+          "text": "目录",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 111,
+            "y": 98,
+            "width": 503,
+            "height": 168
+          },
+          "text_metrics": {
+            "font_size_px": 128.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh10",
+          "role": "label_candidate",
+          "text": "01",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 353,
+            "y": 347,
+            "width": 230,
+            "height": 108
+          },
+          "text_metrics": {
+            "font_size_px": 78.27,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh11",
+          "role": "label_candidate",
+          "text": "成果概况",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 353,
+            "y": 453,
+            "width": 355,
+            "height": 52
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh12",
+          "role": "label_candidate",
+          "text": "为什么做、做什么、为谁做",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 353,
+            "y": 507,
+            "width": 373,
+            "height": 40
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh15",
+          "role": "label_candidate",
+          "text": "02",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 740,
+            "y": 347,
+            "width": 230,
+            "height": 108
+          },
+          "text_metrics": {
+            "font_size_px": 78.27,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh16",
+          "role": "label_candidate",
+          "text": "核心内容",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 740,
+            "y": 453,
+            "width": 355,
+            "height": 52
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh17",
+          "role": "label_candidate",
+          "text": "数据来源、技术架构、关键创新",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 740,
+            "y": 507,
+            "width": 373,
+            "height": 40
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh19",
+          "role": "label_candidate",
+          "text": "03",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1134,
+            "y": 347,
+            "width": 230,
+            "height": 108
+          },
+          "text_metrics": {
+            "font_size_px": 78.27,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh20",
+          "role": "label_candidate",
+          "text": "商业价值",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1134,
+            "y": 453,
+            "width": 355,
+            "height": 52
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s02_sh21",
+          "role": "label_candidate",
+          "text": "落地成效、竞争壁垒、预期效益",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1134,
+            "y": 507,
+            "width": 373,
+            "height": 40
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 1
+          }
+        }
+      ],
+      "tables": [],
+      "charts": []
+    },
+    {
+      "slide_index": 3,
+      "page_type": "content_candidate",
+      "text_summary": "简要介绍成果背景、研发目的、适用场景及整体创新定位。\n01\n成果概况",
+      "slots": [
+        {
+          "slot_id": "s03_sh3",
+          "role": "title_candidate",
+          "text": "简要介绍成果背景、研发目的、适用场景及整体创新定位。",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 292,
+            "y": 524,
+            "width": 1332,
+            "height": 63
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s03_sh5",
+          "role": "label_candidate",
+          "text": "01",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 277,
+            "y": 161,
+            "width": 218,
+            "height": 202
+          },
+          "text_metrics": {
+            "font_size_px": 156.4,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s03_sh6",
+          "role": "label_candidate",
+          "text": "成果概况",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 291,
+            "y": 346,
+            "width": 596,
+            "height": 108
+          },
+          "text_metrics": {
+            "font_size_px": 78.27,
+            "paragraph_count": 1
+          }
+        }
+      ],
+      "tables": [],
+      "charts": []
+    },
+    {
+      "slide_index": 4,
+      "page_type": "content_candidate",
+      "text_summary": "01 成果概况\n成果背景\n软件测试中，测试用例设计占用测试周期 30%-40%，人工设计存在三大痛点：\n耗时\n一个复杂场景的一系列用例平均需 10-30分钟\n覆盖不全\n容易遗漏边界场景、异常流程、权限越权\n质量参差\n不同人输出的用例标准、颗粒度差异大\n知识难沉淀\n测试经验分散在个人，难以复用\n研发目的\n打造基于大语言模型 + RAG知识增强 + SkIlls专业赋能 + rules规则治理的智能测试用例生成平台，实现：\n测试用例高效生成 — 单场景从30分钟缩短至5分钟\n覆盖维度系统完整 — 正向/逆向/边界 三维覆盖\n输出格式标准统一 — 企业10列Excel规范格式\n测试知识持续沉淀 — RAG知识库积累企业资产\n创新定位：从\"人工经验驱动\"升级为\"AI知识驱动\"\n适用场景\n需求评审阶段\n快速识别需求可测试点\n用例设计阶段\n基于测试大纲批量生成标准化用例\n测试资产沉淀\n持续积累企业测试规则与业务知识",
+      "slots": [
+        {
+          "slot_id": "s04_sh3",
+          "role": "title_candidate",
+          "text": "01 成果概况",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 113,
+            "y": 37,
+            "width": 667,
+            "height": 67
+          },
+          "text_metrics": {
+            "font_size_px": 48.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh6",
+          "role": "title_candidate",
+          "text": "成果背景",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 80,
+            "y": 153,
+            "width": 267,
+            "height": 43
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh7",
+          "role": "body_candidate",
+          "text": "软件测试中，测试用例设计占用测试周期 30%-40%，人工设计存在三大痛点：",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 80,
+            "y": 200,
+            "width": 720,
+            "height": 73
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh10",
+          "role": "label_candidate",
+          "text": "耗时",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 153,
+            "y": 304,
+            "width": 247,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 24.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh11",
+          "role": "label_candidate",
+          "text": "一个复杂场景的一系列用例平均需 10-30分钟",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 104,
+            "y": 353,
+            "width": 293,
+            "height": 73
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh14",
+          "role": "label_candidate",
+          "text": "覆盖不全",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 520,
+            "y": 304,
+            "width": 247,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 24.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh15",
+          "role": "label_candidate",
+          "text": "容易遗漏边界场景、异常流程、权限越权",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 471,
+            "y": 353,
+            "width": 293,
+            "height": 73
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh18",
+          "role": "label_candidate",
+          "text": "质量参差",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 153,
+            "y": 481,
+            "width": 247,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 24.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh19",
+          "role": "label_candidate",
+          "text": "不同人输出的用例标准、颗粒度差异大",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 104,
+            "y": 531,
+            "width": 293,
+            "height": 73
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh22",
+          "role": "label_candidate",
+          "text": "知识难沉淀",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 520,
+            "y": 481,
+            "width": 247,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 24.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh23",
+          "role": "label_candidate",
+          "text": "测试经验分散在个人，难以复用",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 471,
+            "y": 531,
+            "width": 293,
+            "height": 73
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh24",
+          "role": "title_candidate",
+          "text": "研发目的",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 853,
+            "y": 153,
+            "width": 267,
+            "height": 43
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh25",
+          "role": "body_candidate",
+          "text": "打造基于大语言模型 + RAG知识增强 + SkIlls专业赋能 + rules规则治理的智能测试用例生成平台，实现：",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 853,
+            "y": 200,
+            "width": 760,
+            "height": 73
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh28",
+          "role": "label_candidate",
+          "text": "测试用例高效生成 — 单场景从30分钟缩短至5分钟",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 931,
+            "y": 307,
+            "width": 653,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh30",
+          "role": "body_candidate",
+          "text": "覆盖维度系统完整 — 正向/逆向/边界 三维覆盖",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 931,
+            "y": 360,
+            "width": 653,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh32",
+          "role": "label_candidate",
+          "text": "输出格式标准统一 — 企业10列Excel规范格式",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 931,
+            "y": 413,
+            "width": 653,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh34",
+          "role": "label_candidate",
+          "text": "测试知识持续沉淀 — RAG知识库积累企业资产",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 931,
+            "y": 467,
+            "width": 653,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh36",
+          "role": "label_candidate",
+          "text": "创新定位：从\"人工经验驱动\"升级为\"AI知识驱动\"",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 883,
+            "y": 553,
+            "width": 700,
+            "height": 47
+          },
+          "text_metrics": {
+            "font_size_px": 20.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh37",
+          "role": "label_candidate",
+          "text": "适用场景",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 80,
+            "y": 653,
+            "width": 267,
+            "height": 43
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s04_sh40",
+          "role": "label_candidate",
+          "text": "需求评审阶段\n快速识别需求可测试点",
+          "paragraph_count": 2,
+          "geometry": {
+            "x": 149,
+            "y": 720,
+            "width": 400,
+            "height": 107
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 2
+          }
+        },
+        {
+          "slot_id": "s04_sh43",
+          "role": "label_candidate",
+          "text": "用例设计阶段\n基于测试大纲批量生成标准化用例",
+          "paragraph_count": 2,
+          "geometry": {
+            "x": 669,
+            "y": 720,
+            "width": 400,
+            "height": 107
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 2
+          }
+        },
+        {
+          "slot_id": "s04_sh46",
+          "role": "label_candidate",
+          "text": "测试资产沉淀\n持续积累企业测试规则与业务知识",
+          "paragraph_count": 2,
+          "geometry": {
+            "x": 1189,
+            "y": 720,
+            "width": 400,
+            "height": 107
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 2
+          }
+        }
+      ],
+      "tables": [],
+      "charts": []
+    },
+    {
+      "slide_index": 5,
+      "page_type": "content_candidate",
+      "text_summary": "阐述数据来源、加工方法、技术架构、核心功能与关键创新点。\n02\n核心内容",
+      "slots": [
+        {
+          "slot_id": "s05_sh3",
+          "role": "title_candidate",
+          "text": "阐述数据来源、加工方法、技术架构、核心功能与关键创新点。",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 305,
+            "y": 503,
+            "width": 1332,
+            "height": 63
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s05_sh5",
+          "role": "label_candidate",
+          "text": "02",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 277,
+            "y": 161,
+            "width": 218,
+            "height": 202
+          },
+          "text_metrics": {
+            "font_size_px": 156.4,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s05_sh6",
+          "role": "label_candidate",
+          "text": "核心内容",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 291,
+            "y": 346,
+            "width": 596,
+            "height": 108
+          },
+          "text_metrics": {
+            "font_size_px": 78.27,
+            "paragraph_count": 1
+          }
+        }
+      ],
+      "tables": [],
+      "charts": []
+    },
+    {
+      "slide_index": 6,
+      "page_type": "content_candidate",
+      "text_summary": "02 成果实现过程\n数据加工流程\n多源文档上传\n测试大纲解析\nRAG知识检索\nskills专业赋能\nrules规则治理\nLLM智能生成\n结构化清洗\nExcel标准化导出",
+      "slots": [
+        {
+          "slot_id": "s06_sh3",
+          "role": "title_candidate",
+          "text": "02 成果实现过程",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 113,
+            "y": 37,
+            "width": 667,
+            "height": 67
+          },
+          "text_metrics": {
+            "font_size_px": 48.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s06_sh88",
+          "role": "title_candidate",
+          "text": "数据加工流程",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 78,
+            "y": 144,
+            "width": 267,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s06_sh90",
+          "role": "label_candidate",
+          "text": "多源文档上传",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 125,
+            "y": 197,
+            "width": 333,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s06_sh93",
+          "role": "label_candidate",
+          "text": "测试大纲解析",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 498,
+            "y": 197,
+            "width": 333,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s06_sh96",
+          "role": "label_candidate",
+          "text": "RAG知识检索",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 871,
+            "y": 197,
+            "width": 333,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s06_sh99",
+          "role": "label_candidate",
+          "text": "skills专业赋能",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1245,
+            "y": 197,
+            "width": 333,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s06_sh102",
+          "role": "label_candidate",
+          "text": "rules规则治理",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1245,
+            "y": 293,
+            "width": 333,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s06_sh105",
+          "role": "label_candidate",
+          "text": "LLM智能生成",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 871,
+            "y": 293,
+            "width": 333,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s06_sh108",
+          "role": "label_candidate",
+          "text": "结构化清洗",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 498,
+            "y": 293,
+            "width": 333,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s06_sh111",
+          "role": "label_candidate",
+          "text": "Excel标准化导出",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 125,
+            "y": 293,
+            "width": 333,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        }
+      ],
+      "tables": [],
+      "charts": []
+    },
+    {
+      "slide_index": 7,
+      "page_type": "toc_candidate",
+      "text_summary": "02 成果实现过程\n技术架构\n前端  React + Ant Design，支持测试大纲可视化、用例列表管理\n后端  FastAPI，提供用例生成、文档解析、RAG检索、Excel导出API\n向量库  ChromaDB 、PostgreSQL + pgvector，支撑PRD/接口文档的语义检索\n大模型  对接企业合规LLM，支持私有化部署\nAI Skills  .ai/skills/目录下沉淀4个专业Skill\n核心功能矩阵\n三大关键创新点\n01\n\"最小充分覆盖\"原则\n首创AI生成用例数量控制方法：简单场景1-2条、普通场景3-5条、复杂场景最多8条，不凑数、不遗漏\n02\n测试领域AI Skills体系\n生成/评审/优化/解析 4个Skill形成能力矩阵，覆盖测试用例全生命周期管理\n03\n需求-场景-用例三层追溯\n支持需求变更后的快速影响分析，精准定位受影响用例范围，降低回归测试成本\n功能\n价值\nAI测试用例生成\n基于场景批量生成结构化用例\n测试大纲解析\n支持XMind/Markdown/Excel/文本\nRAG知识库\n让生成结果贴合企业业务规则\n用例评审优化\nAI辅助识别冗余、覆盖",
+      "slots": [
+        {
+          "slot_id": "s07_sh3",
+          "role": "title_candidate",
+          "text": "02 成果实现过程",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 113,
+            "y": 37,
+            "width": 667,
+            "height": 67
+          },
+          "text_metrics": {
+            "font_size_px": 48.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh112",
+          "role": "title_candidate",
+          "text": "技术架构",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 78,
+            "y": 145,
+            "width": 267,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh114",
+          "role": "body_candidate",
+          "text": "前端  React + Ant Design，支持测试大纲可视化、用例列表管理\n后端  FastAPI，提供用例生成、文档解析、RAG检索、Excel导出API\n向量库  ChromaDB 、PostgreSQL + pgvector，支撑PRD/接口文档的语义检索\n大模型  对接企业合规LLM，支持私有化部署\nAI Skills  .ai/skills/目录下沉淀4个专业Skill",
+          "paragraph_count": 5,
+          "geometry": {
+            "x": 102,
+            "y": 195,
+            "width": 673,
+            "height": 200
+          },
+          "text_metrics": {
+            "font_size_px": 18.67,
+            "paragraph_count": 5
+          }
+        },
+        {
+          "slot_id": "s07_sh115",
+          "role": "title_candidate",
+          "text": "核心功能矩阵",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 838,
+            "y": 145,
+            "width": 333,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh117",
+          "role": "label_candidate",
+          "text": "三大关键创新点",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 78,
+            "y": 643,
+            "width": 333,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh119",
+          "role": "label_candidate",
+          "text": "01",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 94,
+            "y": 699,
+            "width": 73,
+            "height": 43
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh120",
+          "role": "label_candidate",
+          "text": "\"最小充分覆盖\"原则",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 171,
+            "y": 699,
+            "width": 380,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh121",
+          "role": "label_candidate",
+          "text": "首创AI生成用例数量控制方法：简单场景1-2条、普通场景3-5条、复杂场景最多8条，不凑数、不遗漏",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 94,
+            "y": 744,
+            "width": 460,
+            "height": 87
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh123",
+          "role": "label_candidate",
+          "text": "02",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 614,
+            "y": 699,
+            "width": 73,
+            "height": 43
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh124",
+          "role": "label_candidate",
+          "text": "测试领域AI Skills体系",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 691,
+            "y": 699,
+            "width": 380,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh125",
+          "role": "label_candidate",
+          "text": "生成/评审/优化/解析 4个Skill形成能力矩阵，覆盖测试用例全生命周期管理",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 614,
+            "y": 744,
+            "width": 460,
+            "height": 87
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh127",
+          "role": "label_candidate",
+          "text": "03",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1134,
+            "y": 699,
+            "width": 73,
+            "height": 43
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh128",
+          "role": "label_candidate",
+          "text": "需求-场景-用例三层追溯",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1211,
+            "y": 699,
+            "width": 440,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh129",
+          "role": "label_candidate",
+          "text": "支持需求变更后的快速影响分析，精准定位受影响用例范围，降低回归测试成本",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1134,
+            "y": 744,
+            "width": 513,
+            "height": 87
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s07_sh116",
+          "role": "body_candidate",
+          "text": "功能\n价值\nAI测试用例生成\n基于场景批量生成结构化用例\n测试大纲解析\n支持XMind/Markdown/Excel/文本\nRAG知识库\n让生成结果贴合企业业务规则\n用例评审优化\nAI辅助识别冗余、覆盖缺口",
+          "paragraph_count": 10,
+          "geometry": {
+            "x": 838,
+            "y": 185,
+            "width": 827,
+            "height": 220
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 10
+          }
+        }
+      ],
+      "tables": [
+        {
+          "table_id": "s07_tbl116",
+          "row_count": 5,
+          "column_count": 2,
+          "rows": [
+            {
+              "row": 0,
+              "cells": [
+                {
+                  "row": 0,
+                  "col": 0,
+                  "text": "功能"
+                },
+                {
+                  "row": 0,
+                  "col": 1,
+                  "text": "价值"
+                }
+              ]
+            },
+            {
+              "row": 1,
+              "cells": [
+                {
+                  "row": 1,
+                  "col": 0,
+                  "text": "AI测试用例生成"
+                },
+                {
+                  "row": 1,
+                  "col": 1,
+                  "text": "基于场景批量生成结构化用例"
+                }
+              ]
+            },
+            {
+              "row": 2,
+              "cells": [
+                {
+                  "row": 2,
+                  "col": 0,
+                  "text": "测试大纲解析"
+                },
+                {
+                  "row": 2,
+                  "col": 1,
+                  "text": "支持XMind/Markdown/Excel/文本"
+                }
+              ]
+            },
+            {
+              "row": 3,
+              "cells": [
+                {
+                  "row": 3,
+                  "col": 0,
+                  "text": "RAG知识库"
+                },
+                {
+                  "row": 3,
+                  "col": 1,
+                  "text": "让生成结果贴合企业业务规则"
+                }
+              ]
+            },
+            {
+              "row": 4,
+              "cells": [
+                {
+                  "row": 4,
+                  "col": 0,
+                  "text": "用例评审优化"
+                },
+                {
+                  "row": 4,
+                  "col": 1,
+                  "text": "AI辅助识别冗余、覆盖缺口"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "charts": [],
+      "fill_risk": {
+        "has_non_text_content": true,
+        "reason": "has non-text content (table) that text-fill cannot replace; provide table_edits/chart_edits or pick another source slide"
+      }
+    },
+    {
+      "slide_index": 8,
+      "page_type": "content_candidate",
+      "text_summary": "阐述技术可行性、落地计划与应用前景，展示成果从种子孵化到规模推广的价值路径。\n03\n商业价值",
+      "slots": [
+        {
+          "slot_id": "s08_sh3",
+          "role": "title_candidate",
+          "text": "阐述技术可行性、落地计划与应用前景，展示成果从种子孵化到规模推广的价值路径。",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 305,
+            "y": 503,
+            "width": 1332,
+            "height": 63
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s08_sh5",
+          "role": "label_candidate",
+          "text": "03",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 277,
+            "y": 161,
+            "width": 218,
+            "height": 202
+          },
+          "text_metrics": {
+            "font_size_px": 156.4,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s08_sh6",
+          "role": "label_candidate",
+          "text": "商业价值",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 291,
+            "y": 346,
+            "width": 596,
+            "height": 108
+          },
+          "text_metrics": {
+            "font_size_px": 78.27,
+            "paragraph_count": 1
+          }
+        }
+      ],
+      "tables": [],
+      "charts": []
+    },
+    {
+      "slide_index": 9,
+      "page_type": "content_candidate",
+      "text_summary": "03 成果展示\n痛点匹配与解决成效\n三阶段落地路线图\nMVP验证\n完成核心功能开发\n在 1-2个业务线 试用验证\n收集反馈迭代优化\n内部试点\n接入 3-5个业务线\n建立测试规则知识库\n完善AI Skills能力矩阵\n推广应用\n接入SSO，对接DevOps等测试管理平台\n横向复制至 多业务线\n扩展接口测试、UI测试等方向\n应用前景\n70%+\n用例设计效率提升\n10+\n目标测试人员规模\n100%\n私有化部署安全合规\n3阶段\n清晰落地推广路径\n痛点\n解决前\n解决后\n提升效果\n用例设计耗时长\n单场景30分钟\n单场景 5分钟\n效率提升80%+\n覆盖不完整\n容易遗漏边界/异常场景\n系统覆盖Happy/Negative/Edge\n三维全覆盖\n输出质量参差\n格式、颗粒度差异大\n统一JSON/Excel标准格式\n标准化输出\n知识难沉淀\n经验分散在个人\nRAG知识库持续积累\n资产可复用",
+      "slots": [
+        {
+          "slot_id": "s09_sh3",
+          "role": "title_candidate",
+          "text": "03 成果展示",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 113,
+            "y": 37,
+            "width": 667,
+            "height": 67
+          },
+          "text_metrics": {
+            "font_size_px": 48.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh6",
+          "role": "title_candidate",
+          "text": "痛点匹配与解决成效",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 80,
+            "y": 144,
+            "width": 400,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh8",
+          "role": "label_candidate",
+          "text": "三阶段落地路线图",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 80,
+            "y": 477,
+            "width": 400,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh11",
+          "role": "label_candidate",
+          "text": "MVP验证",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 80,
+            "y": 527,
+            "width": 133,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh12",
+          "role": "body_candidate",
+          "text": "完成核心功能开发\n在 1-2个业务线 试用验证\n收集反馈迭代优化",
+          "paragraph_count": 3,
+          "geometry": {
+            "x": 100,
+            "y": 576,
+            "width": 427,
+            "height": 107
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 3
+          }
+        },
+        {
+          "slot_id": "s09_sh15",
+          "role": "label_candidate",
+          "text": "内部试点",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 573,
+            "y": 527,
+            "width": 133,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh16",
+          "role": "body_candidate",
+          "text": "接入 3-5个业务线\n建立测试规则知识库\n完善AI Skills能力矩阵",
+          "paragraph_count": 3,
+          "geometry": {
+            "x": 593,
+            "y": 576,
+            "width": 427,
+            "height": 107
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 3
+          }
+        },
+        {
+          "slot_id": "s09_sh19",
+          "role": "label_candidate",
+          "text": "推广应用",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1067,
+            "y": 527,
+            "width": 133,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh20",
+          "role": "body_candidate",
+          "text": "接入SSO，对接DevOps等测试管理平台\n横向复制至 多业务线\n扩展接口测试、UI测试等方向",
+          "paragraph_count": 3,
+          "geometry": {
+            "x": 1087,
+            "y": 576,
+            "width": 520,
+            "height": 107
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 3
+          }
+        },
+        {
+          "slot_id": "s09_sh21",
+          "role": "label_candidate",
+          "text": "应用前景",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 80,
+            "y": 700,
+            "width": 267,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 29.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh23",
+          "role": "label_candidate",
+          "text": "70%+",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 133,
+            "y": 753,
+            "width": 267,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 37.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh24",
+          "role": "label_candidate",
+          "text": "用例设计效率提升",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 133,
+            "y": 804,
+            "width": 267,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh25",
+          "role": "label_candidate",
+          "text": "10+",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 507,
+            "y": 753,
+            "width": 267,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 37.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh26",
+          "role": "label_candidate",
+          "text": "目标测试人员规模",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 507,
+            "y": 804,
+            "width": 267,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh27",
+          "role": "label_candidate",
+          "text": "100%",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 880,
+            "y": 753,
+            "width": 267,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 37.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh28",
+          "role": "label_candidate",
+          "text": "私有化部署安全合规",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 880,
+            "y": 804,
+            "width": 267,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh29",
+          "role": "label_candidate",
+          "text": "3阶段",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1253,
+            "y": 753,
+            "width": 267,
+            "height": 51
+          },
+          "text_metrics": {
+            "font_size_px": 37.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh30",
+          "role": "label_candidate",
+          "text": "清晰落地推广路径",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 1253,
+            "y": 804,
+            "width": 267,
+            "height": 37
+          },
+          "text_metrics": {
+            "font_size_px": 17.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s09_sh9",
+          "role": "body_candidate",
+          "text": "痛点\n解决前\n解决后\n提升效果\n用例设计耗时长\n单场景30分钟\n单场景 5分钟\n效率提升80%+\n覆盖不完整\n容易遗漏边界/异常场景\n系统覆盖Happy/Negative/Edge\n三维全覆盖\n输出质量参差\n格式、颗粒度差异大\n统一JSON/Excel标准格式\n标准化输出\n知识难沉淀\n经验分散在个人\nRAG知识库持续积累\n资产可复用",
+          "paragraph_count": 20,
+          "geometry": {
+            "x": 80,
+            "y": 187,
+            "width": 1547,
+            "height": 267
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 20
+          }
+        }
+      ],
+      "tables": [
+        {
+          "table_id": "s09_tbl9",
+          "row_count": 5,
+          "column_count": 4,
+          "rows": [
+            {
+              "row": 0,
+              "cells": [
+                {
+                  "row": 0,
+                  "col": 0,
+                  "text": "痛点"
+                },
+                {
+                  "row": 0,
+                  "col": 1,
+                  "text": "解决前"
+                },
+                {
+                  "row": 0,
+                  "col": 2,
+                  "text": "解决后"
+                },
+                {
+                  "row": 0,
+                  "col": 3,
+                  "text": "提升效果"
+                }
+              ]
+            },
+            {
+              "row": 1,
+              "cells": [
+                {
+                  "row": 1,
+                  "col": 0,
+                  "text": "用例设计耗时长"
+                },
+                {
+                  "row": 1,
+                  "col": 1,
+                  "text": "单场景30分钟"
+                },
+                {
+                  "row": 1,
+                  "col": 2,
+                  "text": "单场景 5分钟"
+                },
+                {
+                  "row": 1,
+                  "col": 3,
+                  "text": "效率提升80%+"
+                }
+              ]
+            },
+            {
+              "row": 2,
+              "cells": [
+                {
+                  "row": 2,
+                  "col": 0,
+                  "text": "覆盖不完整"
+                },
+                {
+                  "row": 2,
+                  "col": 1,
+                  "text": "容易遗漏边界/异常场景"
+                },
+                {
+                  "row": 2,
+                  "col": 2,
+                  "text": "系统覆盖Happy/Negative/Edge"
+                },
+                {
+                  "row": 2,
+                  "col": 3,
+                  "text": "三维全覆盖"
+                }
+              ]
+            },
+            {
+              "row": 3,
+              "cells": [
+                {
+                  "row": 3,
+                  "col": 0,
+                  "text": "输出质量参差"
+                },
+                {
+                  "row": 3,
+                  "col": 1,
+                  "text": "格式、颗粒度差异大"
+                },
+                {
+                  "row": 3,
+                  "col": 2,
+                  "text": "统一JSON/Excel标准格式"
+                },
+                {
+                  "row": 3,
+                  "col": 3,
+                  "text": "标准化输出"
+                }
+              ]
+            },
+            {
+              "row": 4,
+              "cells": [
+                {
+                  "row": 4,
+                  "col": 0,
+                  "text": "知识难沉淀"
+                },
+                {
+                  "row": 4,
+                  "col": 1,
+                  "text": "经验分散在个人"
+                },
+                {
+                  "row": 4,
+                  "col": 2,
+                  "text": "RAG知识库持续积累"
+                },
+                {
+                  "row": 4,
+                  "col": 3,
+                  "text": "资产可复用"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "charts": [],
+      "fill_risk": {
+        "has_non_text_content": true,
+        "reason": "has non-text content (table) that text-fill cannot replace; provide table_edits/chart_edits or pick another source slide"
+      }
+    },
+    {
+      "slide_index": 10,
+      "page_type": "ending_candidate",
+      "text_summary": "感谢聆听，敬请指导\n数聚价值 智创未来\nData Powers Value, Innovation Shapes Tomorrow\n申报单位：技术与大数据平台组\n申 报 人：周宇康\n中建数科首届职工\"五小\"创新成果竞赛 · 价值转化赛道",
+      "slots": [
+        {
+          "slot_id": "s10_sh4",
+          "role": "title_candidate",
+          "text": "感谢聆听，敬请指导",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 161,
+            "y": 213,
+            "width": 1385,
+            "height": 187
+          },
+          "text_metrics": {
+            "font_size_px": 64.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s10_sh5",
+          "role": "label_candidate",
+          "text": "数聚价值 智创未来",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 413,
+            "width": 1200,
+            "height": 63
+          },
+          "text_metrics": {
+            "font_size_px": 32.0,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s10_sh7",
+          "role": "label_candidate",
+          "text": "Data Powers Value, Innovation Shapes Tomorrow",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 507,
+            "width": 800,
+            "height": 40
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s10_sh16",
+          "role": "label_candidate",
+          "text": "申报单位：技术与大数据平台组",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 573,
+            "width": 533,
+            "height": 47
+          },
+          "text_metrics": {
+            "font_size_px": 26.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s10_sh18",
+          "role": "label_candidate",
+          "text": "申 报 人：周宇康",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 633,
+            "width": 533,
+            "height": 47
+          },
+          "text_metrics": {
+            "font_size_px": 26.67,
+            "paragraph_count": 1
+          }
+        },
+        {
+          "slot_id": "s10_sh19",
+          "role": "label_candidate",
+          "text": "中建数科首届职工\"五小\"创新成果竞赛 · 价值转化赛道",
+          "paragraph_count": 1,
+          "geometry": {
+            "x": 244,
+            "y": 693,
+            "width": 800,
+            "height": 40
+          },
+          "text_metrics": {
+            "font_size_px": 21.33,
+            "paragraph_count": 1
+          }
+        }
+      ],
+      "tables": [],
+      "charts": []
+    }
+  ],
+  "plan_contract": {
+    "schema": "template_fill_pptx_plan.v1",
+    "slides": [
+      {
+        "source_slide": 1,
+        "purpose": "封面 / 章节 / 内容 / 结尾",
+        "replacements": [
+          {
+            "slot_id": "s01_sh2",
+            "text": "替换后的文字"
+          }
+        ],
+        "table_edits": [
+          {
+            "table_id": "s01_tbl3",
+            "cells": [
+              {
+                "row": 0,
+                "col": 0,
+                "text": "替换后的单元格"
+              }
+            ]
+          }
+        ],
+        "chart_edits": [
+          {
+            "chart_id": "s01_ch4",
+            "categories": [
+              "A",
+              "B"
+            ],
+            "series": [
+              {
+                "name": "系列1",
+                "values": [
+                  1,
+                  2
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

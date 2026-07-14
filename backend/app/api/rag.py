@@ -19,11 +19,19 @@ def search_knowledge(
     _: User = Depends(check_permission("knowledge:view"))
 ):
     try:
-        result = rag_service.search(
-            query=req.query,
-            top_k=req.top_k,
-            filter_metadata=req.filter_metadata
-        )
+        if req.strategy:
+            result = rag_service.search_with_strategy(
+                query=req.query,
+                strategy_name=req.strategy,
+                top_k=req.top_k,
+                filter_metadata=req.filter_metadata
+            )
+        else:
+            result = rag_service.search(
+                query=req.query,
+                top_k=req.top_k,
+                filter_metadata=req.filter_metadata
+            )
         return {"code": 200, "data": result.model_dump()}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"检索失败: {str(e)}")

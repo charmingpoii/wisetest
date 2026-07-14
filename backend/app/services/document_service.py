@@ -5,7 +5,7 @@ from typing import Optional, List
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.db.models import Document, Category
+from app.db.models import Document, Category, WikiPage, WikiLink
 from app.schemas.document import DocumentCreate, DocumentOut, DocumentList
 
 
@@ -53,10 +53,51 @@ def update_document_status(
     return doc
 
 
+def update_document_wiki(
+    db: Session,
+    doc_id: int,
+    wiki_content: Optional[str] = None,
+    status: Optional[str] = None,
+    error_message: Optional[str] = None,
+) -> Optional[Document]:
+    """Update wiki-related fields for a document."""
+    doc = get_document_by_id(db, doc_id)
+    if not doc:
+        return None
+    if wiki_content is not None:
+        doc.wiki_content = wiki_content
+    if status is not None:
+        doc.wiki_status = status
+    if error_message is not None:
+        doc.wiki_error_message = error_message
+    db.commit()
+    db.refresh(doc)
+    return doc
+
+
 def delete_document(db: Session, doc_id: int) -> bool:
     doc = get_document_by_id(db, doc_id)
     if not doc:
         return False
+    # Delete associated wiki source page and its links
+    try:
+        source_pages = (
+            db.query(WikiPage)
+            .filter(WikiPage.type == "source")
+            .all()
+        )
+        source_page = next(
+            (p for p in source_pages if p.sources and doc_id in p.sources),
+            None,
+        )
+        if source_page:
+            db.query(WikiLink).filter(
+                (WikiLink.source_id == source_page.id)
+                | (WikiLink.target_id == source_page.id)
+            ).delete(synchronize_session=False)
+            db.delete(source_page)
+    except Exception:
+        pass
     # Delete physical file
     try:
         if os.path.exists(doc.file_path):

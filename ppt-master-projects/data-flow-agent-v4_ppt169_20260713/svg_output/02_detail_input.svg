@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#195FEF"/>
+      <stop offset="100%" stop-color="#4472C4"/>
+    </linearGradient>
+    <filter id="cardShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.08"/>
+    </filter>
+    <marker id="arrowHead" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#195FEF"/>
+    </marker>
+    <marker id="arrowHeadWarn" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#ED7D31"/>
+    </marker>
+  </defs>
+  <rect width="1280" height="720" fill="#FFFFFF"/>
+  <text x="80" y="65" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="32" font-weight="bold" fill="url(#titleGrad)">输入解析与策略规划</text>
+  <line x1="80" y1="108" x2="200" y2="108" stroke="#195FEF" stroke-width="3"/>
+  <rect x="73.0" y="147" width="360" height="220" rx="10" fill="#FFFFFF" filter="url(#cardShadow)"/>
+  <rect x="72.0" y="145" width="360" height="220" rx="10" fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1"/>
+  <rect x="72.0" y="145" width="6" height="220" rx="10" fill="#64748B"/>
+  <rect x="94.0" y="161" width="46" height="20" rx="10" fill="#64748B" fill-opacity="0.12"/>
+  <text x="117.0" y="175" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#64748B">STEP 01</text>
+  <text x="154.0" y="177" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">源文档上传</text>
+  <rect x="326.0" y="161" width="90" height="22" rx="11" fill="#64748B" fill-opacity="0.1" stroke="#64748B" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="371.0" y="176" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" font-weight="bold" fill="#64748B">输入处理 模块</text>
+  <text x="94.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#64748B">输入：</text>
+  <text x="142.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">用户上传测试需求文档</text>
+  <text x="94.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#64748B">处理：</text>
+  <text x="142.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">系统自动接收并登记文件，安排后续处理任务</text>
+  <text x="94.0" y="255" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#64748B">输出：</text>
+  <text x="142.0" y="255" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">文档进入系统等待解析</text>
+  <text x="94.0" y="279" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#64748B">价值：</text>
+  <text x="142.0" y="279" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">让各种格式的需求文档都能统一进入平台</text>
+  <rect x="461.0" y="147" width="360" height="220" rx="10" fill="#FFFFFF" filter="url(#cardShadow)"/>
+  <rect x="460.0" y="145" width="360" height="220" rx="10" fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1"/>
+  <rect x="460.0" y="145" width="6" height="220" rx="10" fill="#64748B"/>
+  <rect x="482.0" y="161" width="46" height="20" rx="10" fill="#64748B" fill-opacity="0.12"/>
+  <text x="505.0" y="175" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#64748B">STEP 02</text>
+  <text x="542.0" y="177" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">测试大纲解析</text>
+  <rect x="714.0" y="161" width="90" height="22" rx="11" fill="#64748B" fill-opacity="0.1" stroke="#64748B" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="759.0" y="176" text-anchor="middle" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="11" font-weight="bold" fill="#64748B">输入处理 模块</text>
+  <text x="482.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#64748B">输入：</text>
+  <text x="530.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">上一步上传的需求文档</text>
+  <text x="482.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#64748B">处理：</text>
+  <text x="530.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">自动识别文档内容，把测试需求整理成标准清单</text>
+  <text x="482.0" y="255" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#64748B">输出：</text>
+  <text x="530.0" y="255" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">结构化的测试场景列表</text>
+  <text x="482.0" y="279" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#64748B">价值：</text>
+  <text x="530.0" y="279" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">让机器能读懂人写的需求，为后续 AI 处理做准备</text>
+  <rect x="849.0" y="147" width="360" height="220" rx="10" fill="#FFFFFF" filter="url(#cardShadow)"/>
+  <rect x="848.0" y="145" width="360" height="220" rx="10" fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1"/>
+  <rect x="848.0" y="145" width="6" height="220" rx="10" fill="#06B6D4"/>
+  <rect x="870.0" y="161" width="46" height="20" rx="10" fill="#06B6D4" fill-opacity="0.12"/>
+  <text x="893.0" y="175" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#06B6D4">STEP 03</text>
+  <text x="930.0" y="177" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="18" font-weight="bold" fill="#1A1A1A">生成策略规划</text>
+  <rect x="1082.0" y="161" width="110" height="22" rx="11" fill="#06B6D4" fill-opacity="0.1" stroke="#06B6D4" stroke-width="1" stroke-opacity="0.5"/>
+  <text x="1137.0" y="176" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#06B6D4">PlannerAgent Agent</text>
+  <text x="870.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#06B6D4">输入：</text>
+  <text x="918.0" y="207" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">整理好的测试场景</text>
+  <text x="870.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#06B6D4">处理：</text>
+  <text x="918.0" y="231" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">AI 规划每个场景要写几条用例、重点覆盖哪些方面、优先级如何</text>
+  <text x="870.0" y="255" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#06B6D4">输出：</text>
+  <text x="918.0" y="255" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">每个场景的生成计划</text>
+  <text x="870.0" y="279" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" font-weight="bold" fill="#06B6D4">价值：</text>
+  <text x="918.0" y="279" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="12" fill="#1A1A1A">先定策略再生成，避免用例数量和质量失控</text>
+  <text x="1230" y="702" text-anchor="end" font-family="Consolas, Courier New, monospace" font-size="10" fill="#777777">WiseTest · AI 测试平台 · 第 2 页</text>
+</svg>

@@ -105,6 +105,10 @@ class Document(Base):
     status = Column(String(50), default="pending")  # pending, processing, completed, failed
     chunk_count = Column(Integer, default=0)
     meta_info = Column(JSON, nullable=True)
+    # Wiki 相关字段
+    wiki_content = Column(Text, nullable=True)
+    wiki_status = Column(String(50), default="pending")  # pending / processing / completed / failed
+    wiki_error_message = Column(Text, nullable=True)
     category_id = Column(Integer, ForeignKey("categories.id"), nullable=True)
     uploaded_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     error_message = Column(Text, nullable=True)
@@ -113,6 +117,53 @@ class Document(Base):
 
     category = relationship("Category", back_populates="documents")
     uploader = relationship("User")
+
+    __table_args__ = (
+        Index("idx_documents_category_status", "category_id", "status"),
+        Index("idx_documents_wiki_status", "wiki_status"),
+    )
+
+
+class WikiPage(Base):
+    __tablename__ = "wiki_pages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String(255), nullable=False)
+    slug = Column(String(255), unique=True, nullable=False, index=True)
+    type = Column(String(50), nullable=False, index=True)  # source / entity / concept / comparison / index / log
+    path = Column(String(500), unique=True, nullable=False)
+    content = Column(Text, nullable=True)
+    tags = Column(JSON, nullable=True, default=list)
+    sources = Column(JSON, nullable=True, default=list)  # document ids or URLs
+    frontmatter = Column(JSON, nullable=True, default=dict)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    outgoing_links = relationship("WikiLink", foreign_keys="WikiLink.source_id", back_populates="source", cascade="all, delete-orphan")
+    incoming_links = relationship("WikiLink", foreign_keys="WikiLink.target_id", back_populates="target")
+
+    __table_args__ = (
+        Index("idx_wiki_pages_type", "type"),
+        Index("idx_wiki_pages_path", "path"),
+    )
+
+
+class WikiLink(Base):
+    __tablename__ = "wiki_links"
+
+    id = Column(Integer, primary_key=True, index=True)
+    source_id = Column(Integer, ForeignKey("wiki_pages.id", ondelete="CASCADE"), nullable=False)
+    target_id = Column(Integer, ForeignKey("wiki_pages.id", ondelete="CASCADE"), nullable=True)
+    target_title = Column(String(255), nullable=False)  # raw [[Title]] text
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    source = relationship("WikiPage", foreign_keys=[source_id], back_populates="outgoing_links")
+    target = relationship("WikiPage", foreign_keys=[target_id], back_populates="incoming_links")
+
+    __table_args__ = (
+        Index("idx_wiki_links_source_id", "source_id"),
+        Index("idx_wiki_links_target_id", "target_id"),
+    )
 
 
 class ChatHistory(Base):
@@ -182,6 +233,65 @@ class TestCaseSkill(Base):
     )
 
 
+class RAGEvalDataset(Base):
+    """RAG evaluation dataset with labeled query-chunk relevance."""
+
+    __tablename__ = "rag_eval_datasets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    description = Column(String(1000), nullable=True)
+    # 关联的文档 ID 列表（JSON 数组）
+    document_ids = Column(JSON, nullable=True)
+    # 评测 query 列表，每个元素包含 query 与 relevant_chunks
+    queries = Column(JSON, nullable=False, default=list)
+    # 数据集文件路径（JSON 文件）
+    file_path = Column(String(500), nullable=True)
+    version = Column(String(20), default="1.0")
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    creator = relationship("User", foreign_keys=[created_by])
+    runs = relationship("RAGEvalRun", back_populates="dataset", cascade="all, delete-orphan")
+
+    __table_args__ = (
+        Index("idx_rag_eval_datasets_created_by", "created_by"),
+        Index("idx_rag_eval_datasets_created_at", "created_at"),
+    )
+
+
+class RAGEvalRun(Base):
+    """Snapshot of a RAG evaluation run."""
+
+    __tablename__ = "rag_eval_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    dataset_id = Column(Integer, ForeignKey("rag_eval_datasets.id", ondelete="CASCADE"), nullable=False)
+    name = Column(String(255), nullable=True)
+    # 参与对比的策略列表
+    strategies = Column(JSON, nullable=False, default=list)
+    # 评估的 K 值列表
+    k_values = Column(JSON, nullable=False, default=list)
+    # 每个策略的指标（JSON）
+    metrics = Column(JSON, nullable=False, default=dict)
+    # 每个 query 每个策略的原始排名结果（可选，用于深度分析）
+    raw_results = Column(JSON, nullable=True)
+    status = Column(String(50), default="completed")  # completed / failed
+    error_message = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    dataset = relationship("RAGEvalDataset", back_populates="runs")
+    creator = relationship("User", foreign_keys=[created_by])
+
+    __table_args__ = (
+        Index("idx_rag_eval_runs_dataset_id", "dataset_id"),
+        Index("idx_rag_eval_runs_created_by", "created_by"),
+        Index("idx_rag_eval_runs_created_at", "created_at"),
+    )
+
+
 class TestCaseOutline(Base):
     __tablename__ = "test_case_outlines"
 
@@ -195,6 +305,10 @@ class TestCaseOutline(Base):
     status = Column(String(50), default="pending")  # pending/generating/completed/failed
     total_scenes = Column(Integer, default=0)
     generated_count = Column(Integer, default=0)
+    # 已处理场景数（与 total_scenes 同口径，用于进度展示）
+    processed_scenes = Column(Integer, default=0)
+    # 下载次数（用于看板「测试用例下载率」指标）
+    download_count = Column(Integer, default=0)
     error_message = Column(Text, nullable=True)
     # 关联的知识库分类 ID 列表（JSON 数组）
     category_ids = Column(JSON, nullable=True)
@@ -206,6 +320,9 @@ class TestCaseOutline(Base):
     skill_ids = Column(JSON, nullable=True)
     # 持久化解析后的大纲测试点列表
     scenes = Column(JSON, nullable=True)
+    # 实验追踪字段，用于区分不同检索策略 / Agent 配置的生成条件
+    experiment_id = Column(String(100), nullable=True, index=True)
+    generation_version = Column(String(50), nullable=True)
     # 审批状态：pending_review / approved / rejected
     approval_status = Column(String(50), default="pending_review")
     reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
@@ -218,6 +335,44 @@ class TestCaseOutline(Base):
     reviewer = relationship("User", foreign_keys=[reviewed_by])
     rule_template = relationship("TestCaseRuleTemplate", foreign_keys=[rule_template_id])
     test_cases = relationship("TestCase", back_populates="outline", cascade="all, delete-orphan")
+    generation_runs = relationship(
+        "TestCaseGenerationRun",
+        back_populates="outline",
+        cascade="all, delete-orphan",
+    )
+
+
+class TestCaseGenerationRun(Base):
+    """记录一次 Agentic 测试用例生成运行的状态与轨迹。"""
+
+    __tablename__ = "test_case_generation_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    outline_id = Column(
+        Integer,
+        ForeignKey("test_case_outlines.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status = Column(String(50), default="pending")
+    current_agent = Column(String(50), nullable=True)
+    total_scenes = Column(Integer, default=0)
+    processed_scenes = Column(Integer, default=0)
+    review_round = Column(Integer, default=0)
+    generated_count = Column(Integer, default=0)
+    error_message = Column(Text, nullable=True)
+    agent_logs = Column(JSON, default=list)
+    plan_summary = Column(JSON, nullable=True)
+    review_summary = Column(JSON, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    outline = relationship("TestCaseOutline", back_populates="generation_runs")
+
+    __table_args__ = (
+        Index("idx_generation_runs_outline_id", "outline_id"),
+        Index("idx_generation_runs_status", "status"),
+    )
 
 
 class AuditLog(Base):
@@ -268,6 +423,9 @@ class TestCase(Base):
     matched_by = Column(String(50), default="ai")
     # 审批状态：pending / approved / rejected
     approval_status = Column(String(50), default="pending")
+    # 实验追踪字段，与 outline 保持一致
+    experiment_id = Column(String(100), nullable=True, index=True)
+    generation_version = Column(String(50), nullable=True)
     created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -279,4 +437,62 @@ class TestCase(Base):
         Index("idx_test_cases_outline_scene", "outline_id", "scene_index"),
         Index("idx_test_cases_approval", "approval_status"),
         Index("idx_test_cases_match", "match_status"),
+    )
+
+
+class AutoTestReport(Base):
+    __tablename__ = "auto_test_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    # openapi.json / uploaded_doc / markdown
+    source = Column(String(50), nullable=False)
+    source_path = Column(String(500), nullable=True)
+    status = Column(String(50), default="pending")  # pending/running/completed/failed
+    total = Column(Integer, default=0)
+    passed = Column(Integer, default=0)
+    failed = Column(Integer, default=0)
+    skipped = Column(Integer, default=0)
+    # 生成的 pytest 脚本目录
+    scripts_path = Column(String(500), nullable=True)
+    # HTML/Markdown 报告路径
+    report_path = Column(String(500), nullable=True)
+    report_md_path = Column(String(500), nullable=True)
+    # 错误信息
+    error_message = Column(Text, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    creator = relationship("User", foreign_keys=[created_by])
+
+    __table_args__ = (
+        Index("idx_auto_test_reports_status", "status"),
+        Index("idx_auto_test_reports_created_by", "created_by"),
+    )
+
+
+class LLMUsage(Base):
+    __tablename__ = "llm_usages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    outline_id = Column(Integer, ForeignKey("test_case_outlines.id"), nullable=True, index=True)
+    scene_index = Column(Integer, nullable=True)
+    request_type = Column(String(50), nullable=False, index=True)  # parse / generate / chat / auto_test
+    model = Column(String(100), nullable=False)
+    input_tokens = Column(Integer, default=0)
+    output_tokens = Column(Integer, default=0)
+    total_tokens = Column(Integer, default=0)
+    latency_ms = Column(Integer, default=0)
+    cost_usd = Column(Integer, nullable=True)  # 估算成本，单位：百万分之一美元（避免浮点）
+    status = Column(String(50), default="success")  # success / error
+    error_message = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, index=True)
+
+    outline = relationship("TestCaseOutline", foreign_keys=[outline_id])
+
+    __table_args__ = (
+        Index("idx_llm_usages_outline_id", "outline_id"),
+        Index("idx_llm_usages_request_type", "request_type"),
+        Index("idx_llm_usages_created_at", "created_at"),
     )

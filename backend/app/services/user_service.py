@@ -1,3 +1,4 @@
+import re
 from typing import Optional, List
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -5,6 +6,20 @@ from sqlalchemy import func
 from app.core.security import get_password_hash
 from app.db.models import User, Role
 from app.schemas.user import UserCreate, UserUpdate, UserList, UserOut
+
+
+_USERNAME_RE = re.compile(r"^[a-zA-Z0-9]+$")
+
+
+def _validate_username(username: str) -> None:
+    """校验用户名格式：3-20 位英文和数字。"""
+    if not username:
+        raise ValueError("用户名不能为空")
+    username = username.strip()
+    if len(username) < 3 or len(username) > 20:
+        raise ValueError("用户名长度必须在 3-20 个字符之间")
+    if not _USERNAME_RE.match(username):
+        raise ValueError("用户名只能包含英文和数字")
 
 
 def get_user_by_id(db: Session, user_id: int) -> Optional[User]:
@@ -20,6 +35,7 @@ def get_user_by_email(db: Session, email: str) -> Optional[User]:
 
 
 def create_user(db: Session, user_in: UserCreate) -> User:
+    _validate_username(user_in.username)
     if get_user_by_username(db, user_in.username):
         raise ValueError("用户名已存在")
     if user_in.email and get_user_by_email(db, user_in.email):

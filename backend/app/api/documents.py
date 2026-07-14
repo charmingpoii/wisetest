@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, 
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
+from app.core.config import settings
 from app.core.dependencies import get_current_user, check_permission
 from app.db.models import User, Category
 from app.services.document_service import (
@@ -11,9 +12,11 @@ from app.services.document_service import (
     get_document_by_id, delete_document, update_document_status,
     create_category, update_category, delete_category, list_categories, build_category_tree
 )
+from app.services.preview_service import build_preview
 from app.services.rag_service import rag_service
+from app.services.wiki_service import generate_wiki_task
 from app.services.audit_service import log_audit
-from app.schemas.document import DocumentOut, CategoryCreate, CategoryBase, DocumentCategoryUpdate
+from app.schemas.document import DocumentOut, CategoryCreate, CategoryBase, DocumentCategoryUpdate, PreviewOut
 
 router = APIRouter(prefix="/documents", tags=["文档管理"])
 
@@ -61,9 +64,12 @@ async def upload_document(
     # Get category name for indexing
     category_name = doc.category.name if doc.category else None
 
-    # Process in background
+    # Process in background: indexing + wiki generation
     background_tasks.add_task(
         process_document_task, db, doc.id, file_path, file_type, file.filename, category_name
+    )
+    background_tasks.add_task(
+        generate_wiki_task, doc.id
     )
 
     log_audit(
@@ -184,6 +190,121 @@ def get_document(
     if not doc:
         raise HTTPException(status_code=404, detail="文档不存在")
     return {"code": 200, "data": DocumentOut.model_validate(doc).model_dump()}
+
+
+@router.get("/{doc_id}/preview")
+def get_document_preview(
+    doc_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("document:view"))
+):
+    """获取文档的浏览器预览数据（PDF/HTML/Markdown/Text）。"""
+    doc = get_document_by_id(db, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档不存在")
+
+    preview = build_preview(doc)
+    return {"code": 200, "data": PreviewOut.model_validate(preview).model_dump()}
+
+
+@router.get("/{doc_id}/preview/file")
+def get_document_preview_file(
+    doc_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("document:view"))
+):
+    """直接返回文档原始文件流，用于 PDF iframe 预览或下载。"""
+    from fastapi.responses import FileResponse
+
+    doc = get_document_by_id(db, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档不存在")
+
+    file_path = doc.file_path
+    if not file_path or not os.path.isabs(file_path):
+        file_path = os.path.join(settings.UPLOAD_DIR, os.path.basename(doc.file_path or ""))
+
+    if not os.path.exists(file_path):
+        raise HTTPException(status_code=404, detail="源文件不存在或已丢失")
+
+    media_type = "application/octet-stream"
+    if doc.file_type == ".pdf":
+        media_type = "application/pdf"
+    elif doc.file_type == ".docx":
+        media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    elif doc.file_type == ".xlsx":
+        media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+    return FileResponse(
+        path=file_path,
+        filename=doc.original_name,
+        media_type=media_type,
+        content_disposition_type="inline",
+    )
+
+
+@router.get("/{doc_id}/wiki")
+def get_document_wiki(
+    doc_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("document:view"))
+):
+    """获取文档的 Wiki 内容。"""
+    doc = get_document_by_id(db, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档不存在")
+
+    # 查找关联的 source WikiPage slug
+    # 注意：sources 是 JSON 字段，不同数据库对 contains 支持不一致，改用 Python 过滤
+    from app.db.models import WikiPage
+    wiki_pages = (
+        db.query(WikiPage)
+        .filter(WikiPage.type == "source")
+        .all()
+    )
+    wiki_page = next(
+        (p for p in wiki_pages if p.sources and doc_id in p.sources),
+        None,
+    )
+
+    return {
+        "code": 200,
+        "data": {
+            "id": doc.id,
+            "original_name": doc.original_name,
+            "wiki_content": doc.wiki_content,
+            "wiki_status": doc.wiki_status,
+            "wiki_error_message": doc.wiki_error_message,
+            "wiki_page_slug": wiki_page.slug if wiki_page else None,
+        },
+    }
+
+
+@router.post("/{doc_id}/wiki/convert")
+def convert_document_to_wiki(
+    request: Request,
+    doc_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("document:update"))
+):
+    """为历史文档触发 Wiki 转换。"""
+    doc = get_document_by_id(db, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    if not os.path.exists(doc.file_path):
+        raise HTTPException(status_code=400, detail="源文件不存在或已丢失")
+
+    background_tasks.add_task(generate_wiki_task, doc_id)
+
+    log_audit(
+        db, current_user, "update", "document",
+        resource_id=doc.id,
+        resource_name=doc.original_name,
+        detail={"operation": "convert_to_wiki"},
+        request=request,
+    )
+    return {"code": 200, "message": "Wiki 转换已启动"}
 
 
 # === Category Routes ===

@@ -1,0 +1,1 @@
+本页是整体流程概览，展示基于 RAG + Skills + Rules + LLM 的测试用例生成平台的 8 个数据加工流程，以及 6 个 Agent 的协作关系。流程按顺序从源文档上传开始，经过解析、检索、赋能、校验、生成、结构化输出，最终导出为 Excel。ReviewerAgent 与 GeneratorAgent 之间形成最多 2 轮的质量门控循环。

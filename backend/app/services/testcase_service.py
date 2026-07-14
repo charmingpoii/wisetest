@@ -1,15 +1,21 @@
+import asyncio
+import contextlib
 import difflib
 import json
 import os
 import re
 import time
-from typing import List, Optional, TypedDict
+from typing import List, Optional, TypedDict, Any
 from sqlalchemy.orm import Session
 from langchain.schema import HumanMessage, SystemMessage
 from openpyxl import Workbook
 
+from app.core.logging import LOGGER as logger
 from app.core.config import settings
 from app.db.models import TestCaseOutline, TestCase, Category, Document
+from app.db.session import SessionLocal
+from app.schemas.testcase import SceneExtractOutput, TestCaseGenerateOutput
+from app.services.llm_usage_service import record_llm_usage
 from app.services.rag_service import rag_service
 
 
@@ -17,6 +23,7 @@ class SceneInfo(TypedDict):
     scene: str
     requirement: Optional[str]
     iteration_version: Optional[str]
+    module: Optional[str]
 
 
 def _parse_xmind_hierarchy(file_path: str) -> List[SceneInfo]:
@@ -38,6 +45,7 @@ def _parse_xmind_hierarchy(file_path: str) -> List[SceneInfo]:
                 "scene": title,
                 "requirement": req_title,
                 "iteration_version": root_title,
+                "module": None,
             })
         else:
             for child in node_attached:
@@ -77,6 +85,7 @@ def _parse_xmind_hierarchy(file_path: str) -> List[SceneInfo]:
                 "scene": title,
                 "requirement": req_title,
                 "iteration_version": root_title,
+                "module": None,
             })
         else:
             for child in attached:
@@ -128,7 +137,7 @@ def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
         return []
 
     prompt = f"""你是一个测试大纲解析专家。请将以下测试用例大纲内容解析为独立的测试场景列表。
-每个场景应该是一个具体的测试点或测试场景描述。
+每个场景应该是一个具体的测试点或测试场景描述，并尽量从大纲的层级/标题中提取它所属的需求、模块、迭代版本。
 
 大纲内容：
 {content[:8000]}
@@ -136,34 +145,68 @@ def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
 请严格按照以下 JSON 格式输出（不要包含 markdown 代码块标记）：
 {{
   "scenes": [
-    "场景1描述",
-    "场景2描述",
-    ...
+    {{
+      "scene": "场景1描述",
+      "requirement": "该场景所属需求（无法判断则填 null）",
+      "module": "该场景所属模块/功能（无法判断则填 null）",
+      "iteration_version": "该场景所属迭代版本（无法判断则填 null）"
+    }}
   ]
 }}
 
 注意：
 1. 每个场景应该是独立的、可执行的测试点
 2. 不要遗漏任何测试场景
-3. 如果大纲是思维导图格式，请按照层级结构提取所有叶子节点作为场景
-4. 输出必须是合法的 JSON，不要有任何其他文字说明"""
+3. 如果大纲是思维导图格式，请按照层级结构提取所有叶子节点作为场景，并把其上层节点作为 requirement / module
+4. requirement / module / iteration_version 无法判断时填 null，不要编造
+5. 输出必须是合法的 JSON，不要有任何其他文字说明"""
 
     messages = [
-        SystemMessage(content="你是一个测试大纲解析专家，擅长从各种格式的大纲中提取测试场景。"),
+        SystemMessage(content="你是一个测试大纲解析专家，擅长从各种格式的大纲中提取测试场景及其需求/模块层级。"),
         HumanMessage(content=prompt)
     ]
 
+    start = time.perf_counter()
+    response = None
+    parse_error = None
+
+    # 优先使用结构化输出，失败时回退到传统 JSON 解析
     try:
-        response = rag_service.llm.invoke(messages)
+        structured_llm = rag_service.get_structured_llm(SceneExtractOutput)
+        response = structured_llm.invoke(messages)
+        parsed = response
+        scenes = [s.model_dump() for s in parsed.scenes] if parsed and parsed.scenes else []
+        logger.info(f"[PARSE] structured output parsed scenes count={len(scenes)}")
+        if scenes:
+            return _normalize_scenes(scenes)
+    except Exception as e:
+        parse_error = e
+        logger.info(f"[PARSE] structured output failed, fallback to raw JSON parsing: {type(e).__name__}: {e}")
+
+    try:
+        response = rag_service.llm_gen.invoke(messages)
         result_text = response.content
     except Exception as e:
-        print(f"[PARSE] LLM invoke failed: {type(e).__name__}: {e}")
+        latency_ms = int((time.perf_counter() - start) * 1000)
+        with contextlib.closing(SessionLocal()) as usage_db:
+            record_llm_usage(
+                usage_db, outline_id=None, scene_index=None, request_type="parse",
+                response=response, latency_ms=latency_ms, error=e,
+            )
+        logger.info(f"[PARSE] LLM invoke failed: {type(e).__name__}: {e}")
         raise ValueError(f"LLM 调用失败: {e}") from e
-    print(f"[PARSE] LLM raw response (first 500 chars): {result_text[:500]}")
+    logger.info(f"[PARSE] LLM raw response (first 500 chars): {result_text[:500]}")
+
+    latency_ms = int((time.perf_counter() - start) * 1000)
+    with contextlib.closing(SessionLocal()) as usage_db:
+        record_llm_usage(
+            usage_db, outline_id=None, scene_index=None, request_type="parse",
+            response=response, latency_ms=latency_ms, error=parse_error,
+        )
 
     # 去掉 markdown 代码块标记
     cleaned = re.sub(r'```json\s*|\s*```', '', result_text).strip()
-    print(f"[PARSE] cleaned response (first 500 chars): {cleaned[:500]}")
+    logger.info(f"[PARSE] cleaned response (first 500 chars): {cleaned[:500]}")
 
     try:
         result = json.loads(cleaned)
@@ -175,19 +218,34 @@ def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
             raise ValueError("无法解析大纲内容为结构化场景")
 
     scenes = result.get("scenes", [])
+    return _normalize_scenes(scenes)
+
+
+def _normalize_scenes(scenes: List[Any]) -> List[SceneInfo]:
+    """将各种格式的 scene 数据归一化为 SceneInfo。"""
     seen = set()
     scenes_with_meta: List[SceneInfo] = []
     for s in scenes:
-        s = s.strip()
-        if s and s not in seen:
-            seen.add(s)
+        # 兼容两种返回：结构化对象 或 旧的纯字符串
+        if isinstance(s, dict):
+            scene_text = (s.get("scene") or "").strip()
+            requirement = (s.get("requirement") or None)
+            module = (s.get("module") or None)
+            iteration_version = (s.get("iteration_version") or None)
+        else:
+            scene_text = str(s).strip()
+            requirement = module = iteration_version = None
+
+        if scene_text and scene_text not in seen:
+            seen.add(scene_text)
             scenes_with_meta.append({
-                "scene": s,
-                "requirement": None,
-                "iteration_version": None,
+                "scene": scene_text,
+                "requirement": requirement,
+                "iteration_version": iteration_version,
+                "module": module,
             })
 
-    print(f"[PARSE] parsed scenes count={len(scenes_with_meta)}")
+    logger.info(f"[PARSE] parsed scenes count={len(scenes_with_meta)}")
     return scenes_with_meta
 
 
@@ -201,9 +259,41 @@ def parse_outline(file_path: Optional[str], file_type: Optional[str], supplement
     # 仅文字模式：直接用 supplement_text 提取场景
     if not file_path and supplement_text:
         scenes = _extract_scenes_from_text(supplement_text)
+        # LLM 未提取出场景时，按段落/行做兜底拆分，保证纯文字模式仍可生成
+        if not scenes:
+            logger.warning(f"[PARSE] text-only LLM returned empty scenes, fallback to paragraph/line split, content length={len(supplement_text)}")
+            segments = [
+                seg.strip()
+                for seg in re.split(r"\n\s*\n|\r\n\s*\r\n", supplement_text)
+                if seg.strip()
+            ]
+            # 如果段落拆分后数量太少（如整段文字没有空行），再按行拆分
+            if len(segments) <= 1:
+                segments = [line.strip() for line in supplement_text.splitlines() if line.strip()]
+            # 兜底场景过多时只取前 100 个，避免生成任务过载
+            max_fallback_scenes = 100
+            if len(segments) > max_fallback_scenes:
+                logger.warning(f"[PARSE] text-only fallback segments={len(segments)}, capped to {max_fallback_scenes}")
+                segments = segments[:max_fallback_scenes]
+            scenes = [
+                {
+                    "scene": seg,
+                    "requirement": None,
+                    "module": None,
+                    "iteration_version": None,
+                }
+                for seg in segments
+            ]
         return scenes, supplement_text
 
-    # 有文件时，正常解析文件
+    # XMind 格式直接解析层级结构（同时支持 content.json 与 content.xml），
+    # 绕过 rag_service.load_document 对旧版 XMind 只读 content.json 导致的空文档问题
+    if file_path and file_type == ".xmind":
+        scenes_with_meta = _parse_xmind_hierarchy(file_path)
+        logger.info(f"[PARSE] xmind parsed scenes count={len(scenes_with_meta)}")
+        return scenes_with_meta, ""
+
+    # 其他文件类型：用 rag_service.load_document 加载文本内容
     if file_path and file_type:
         docs = rag_service.load_document(file_path, file_type)
         content = "\n".join([doc.page_content for doc in docs])
@@ -215,15 +305,8 @@ def parse_outline(file_path: Optional[str], file_type: Optional[str], supplement
             raise ValueError("仅文字模式下补充文字为空，无法提取测试场景")
         return [], content
 
-    print(f"[PARSE] content length={len(content)}, file_type={file_type}")
-
-    # XMind 格式直接解析层级结构
-    if file_type == ".xmind":
-        scenes_with_meta = _parse_xmind_hierarchy(file_path)
-        print(f"[PARSE] xmind parsed scenes count={len(scenes_with_meta)}")
-    else:
-        scenes_with_meta = _extract_scenes_from_text(content)
-
+    logger.info(f"[PARSE] content length={len(content)}, file_type={file_type}")
+    scenes_with_meta = _extract_scenes_from_text(content)
     return scenes_with_meta, content
 
 
@@ -241,28 +324,29 @@ def _get_all_category_ids(db: Session, category_ids: List[int]) -> List[int]:
     return list(all_ids)
 
 
-def _fetch_knowledge_context(db: Session, category_ids: List[int], query: str, top_k: int = 15) -> str:
-    """从知识库检索与 query 相关的业务知识，返回拼接后的上下文字符串。"""
+def _resolve_category_doc_ids(db: Session, category_ids: List[int]) -> List[int]:
+    """解析分类（含子分类）下所有已完成文档的 ID 列表。用于按场景检索前一次性解析。"""
+    all_category_ids = _get_all_category_ids(db, category_ids)
+    doc_records = db.query(Document.id).filter(
+        Document.category_id.in_(all_category_ids),
+        Document.status == "completed"
+    ).all()
+    doc_ids = [d.id for d in doc_records]
+    if not doc_ids:
+        logger.info(f"[RAG] no completed documents found for categories={all_category_ids}")
+    return doc_ids
+
+
+def _search_knowledge(doc_ids: List[int], query: str, top_k: int = 8) -> str:
+    """在给定文档范围内按 query 检索并拼接知识上下文（去重 + 截断）。"""
+    if not doc_ids:
+        return ""
     try:
-        # 1. 获取分类及子分类下的所有文档 ID
-        all_category_ids = _get_all_category_ids(db, category_ids)
-        doc_records = db.query(Document.id).filter(
-            Document.category_id.in_(all_category_ids),
-            Document.status == "completed"
-        ).all()
-        doc_ids = [d.id for d in doc_records]
-
-        if not doc_ids:
-            print(f"[RAG] no completed documents found for categories={all_category_ids}")
-            return ""
-
-        # 2. 检索相关 chunk
         results = rag_service.search_by_document_ids(query, doc_ids, top_k=top_k)
         if not results:
-            print(f"[RAG] no relevant chunks found for query={query[:80]}...")
+            logger.info(f"[RAG] no relevant chunks found for query={query[:80]}...")
             return ""
 
-        # 3. 去重、拼接、截断
         context_parts = []
         seen_contents = set()
         for doc, score in results:
@@ -276,10 +360,20 @@ def _fetch_knowledge_context(db: Session, category_ids: List[int], query: str, t
         if len(knowledge_context) > 4000:
             knowledge_context = knowledge_context[:4000] + "\n...（参考资料已截断）"
 
-        print(f"[RAG] fetched knowledge context: {len(knowledge_context)} chars from {len(context_parts)} chunks")
+        logger.info(f"[RAG] fetched knowledge context: {len(knowledge_context)} chars from {len(context_parts)} chunks (query={query[:60]}...)")
         return knowledge_context
     except Exception as e:
-        print(f"[RAG] fetch knowledge context failed: {e}")
+        logger.info(f"[RAG] search knowledge failed: {e}")
+        return ""
+
+
+def _fetch_knowledge_context(db: Session, category_ids: List[int], query: str, top_k: int = 15) -> str:
+    """从知识库检索与 query 相关的业务知识，返回拼接后的上下文字符串。（向后兼容封装）"""
+    try:
+        doc_ids = _resolve_category_doc_ids(db, category_ids)
+        return _search_knowledge(doc_ids, query, top_k=top_k)
+    except Exception as e:
+        logger.info(f"[RAG] fetch knowledge context failed: {e}")
         return ""
 
 
@@ -327,7 +421,23 @@ def _parse_expected_case_count(supplement: Optional[str]) -> Optional[int]:
     return None
 
 
-def _format_parse_error(result_text: str, json_err: json.JSONDecodeError) -> str:
+def _distribute_scene_budget(total: Optional[int], n: int) -> List[Optional[int]]:
+    """把用户指定的总用例数按场景分配（余数均摊），返回每个场景的用例上限列表。
+
+    - total 为 None：返回 [None]*n，表示不限量（维持原行为）。
+    - total >= n：base, rem = divmod(total, n)；前 rem 个场景多分 1 条，合计正好 = total。
+      例：20/6 -> [4,4,3,3,3,3]（修正旧的整除 3*6=18 封顶）。
+    - total < n：每个场景至少 1 条以覆盖全部测试点，合计 n > total（由调用方记录差异）。
+    """
+    if n <= 0:
+        return []
+    if total is None:
+        return [None] * n
+    base, rem = divmod(total, n)
+    return [max(1, base + (1 if i < rem else 0)) for i in range(n)]
+
+
+def _format_parse_error(result_text: str, json_err) -> str:
     """根据 LLM 返回内容构造更友好的解析错误信息。"""
     preview = result_text[:300].replace("\n", " ")
     stripped = result_text.strip()
@@ -359,21 +469,21 @@ def _load_test_case_rules(template_id: Optional[int] = None, db: Optional[Sessio
             TestCaseRuleTemplate.is_active == True
         ).first()
         if template and template.content:
-            print(f"[RULES] Loaded from template_id={template_id}, length={len(template.content)}")
+            logger.info(f"[RULES] Loaded from template_id={template_id}, length={len(template.content)}")
             return template.content
-        print(f"[RULES] Template {template_id} not found or inactive, fallback to default file")
+        logger.info(f"[RULES] Template {template_id} not found or inactive, fallback to default file")
 
     rules_path = settings.TEST_CASE_RULES_PATH
     try:
         with open(rules_path, "r", encoding="utf-8") as f:
             content = f.read()
-        print(f"[RULES] Loaded default rules from {rules_path}, length={len(content)}")
+        logger.info(f"[RULES] Loaded default rules from {rules_path}, length={len(content)}")
         return content
     except FileNotFoundError:
-        print(f"[RULES] Warning: test case rules file not found at {rules_path}, fallback to default prompt")
+        logger.info(f"[RULES] Warning: test case rules file not found at {rules_path}, fallback to default prompt")
         return ""
     except Exception as e:
-        print(f"[RULES] Error loading rules file: {e}, fallback to default prompt")
+        logger.info(f"[RULES] Error loading rules file: {e}, fallback to default prompt")
         return ""
 
 
@@ -391,7 +501,7 @@ def _load_skills_content(skill_ids: Optional[List[int]] = None, db: Optional[Ses
         .all()
     )
     if not skills:
-        print(f"[SKILLS] No active skills found for ids={skill_ids}")
+        logger.info(f"[SKILLS] No active skills found for ids={skill_ids}")
         return ""
 
     parts = []
@@ -399,7 +509,7 @@ def _load_skills_content(skill_ids: Optional[List[int]] = None, db: Optional[Ses
         parts.append(f"## {skill.name}（{skill.category}）\n\n{skill.content}")
 
     combined = "\n\n---\n\n".join(parts)
-    print(f"[SKILLS] Loaded {len(skills)} skill(s) for ids={skill_ids}, length={len(combined)}")
+    logger.info(f"[SKILLS] Loaded {len(skills)} skill(s) for ids={skill_ids}, length={len(combined)}")
     return combined
 
 
@@ -436,7 +546,56 @@ def _deduplicate_cases(cases: List[dict], threshold: float = 0.72) -> List[dict]
 
     removed = len(cases) - len(unique_cases)
     if removed > 0:
-        print(f"[DEDUP] Removed {removed} duplicate case(s), kept {len(unique_cases)}")
+        logger.info(f"[DEDUP] Removed {removed} duplicate case(s), kept {len(unique_cases)}")
+
+    return unique_cases
+
+
+def _deduplicate_cases_global(cases: List[dict], threshold: float = 0.72) -> List[dict]:
+    """跨场景全局去重，基于标题+预期结果综合相似度，避免不同场景下标题相近但测试点不同的用例被误删。
+
+    保留先出现的用例，删除后续高度相似的用例。
+    """
+    if not cases:
+        return cases
+
+    def _compare_key(case: dict) -> str:
+        title = (case.get("title") or "").strip()
+        er = (case.get("expected_result") or "").strip()
+        return f"{title}\n{er}"
+
+    unique_cases: List[dict] = []
+    for case in cases:
+        key = _compare_key(case)
+        if not key.strip():
+            continue
+
+        title = (case.get("title") or "").strip()
+        is_duplicate = False
+        for existing in unique_cases:
+            existing_title = (existing.get("title") or "").strip()
+            existing_key = _compare_key(existing)
+
+            # 快速子串检查（标题或组合 key 相互包含）
+            if title and existing_title and (title in existing_title or existing_title in title):
+                is_duplicate = True
+                break
+            if key in existing_key or existing_key in key:
+                is_duplicate = True
+                break
+
+            # 模糊相似度检查（基于标题+预期结果组合）
+            similarity = difflib.SequenceMatcher(None, key, existing_key).ratio()
+            if similarity >= threshold:
+                is_duplicate = True
+                break
+
+        if not is_duplicate:
+            unique_cases.append(case)
+
+    removed = len(cases) - len(unique_cases)
+    if removed > 0:
+        logger.info(f"[DEDUP_GLOBAL] Removed {removed} cross-scene duplicate case(s), kept {len(unique_cases)}")
 
     return unique_cases
 
@@ -447,13 +606,15 @@ def _generate_test_case_with_retry(
     iteration_version: Optional[str] = None,
     supplement: Optional[str] = None,
     knowledge_context: Optional[str] = None,
-    rule_template_id: Optional[int] = None,
-    skill_ids: Optional[List[int]] = None,
+    rules_content: str = "",
+    skills_content: str = "",
     scene_index: int = 0,
     scene_count: int = 1,
-    db: Optional[Session] = None,
     max_cases_per_scene: Optional[int] = None,
     max_retries: int = 2,
+    extra_instruction: Optional[str] = None,
+    module: Optional[str] = None,
+    outline_id: Optional[int] = None,
 ) -> List[dict]:
     """带指数退避重试的单场景生成包装函数。"""
     last_exception: Optional[Exception] = None
@@ -466,24 +627,44 @@ def _generate_test_case_with_retry(
                 iteration_version=iteration_version,
                 supplement=supplement,
                 knowledge_context=knowledge_context,
-                rule_template_id=rule_template_id,
-                skill_ids=skill_ids,
+                rules_content=rules_content,
+                skills_content=skills_content,
                 scene_index=scene_index,
                 scene_count=scene_count,
-                db=db,
                 max_cases_per_scene=max_cases_per_scene,
+                extra_instruction=extra_instruction,
+                module=module,
+                outline_id=outline_id,
             )
         except Exception as e:
             last_exception = e
-            print(
+            logger.info(
                 f"[GEN_RETRY] scene [{scene_short}...] "
                 f"attempt {attempt + 1}/{max_retries + 1} failed: {e}"
             )
             if attempt < max_retries:
                 wait = 2 ** attempt
-                print(f"[GEN_RETRY] waiting {wait}s before retry...")
+                logger.info(f"[GEN_RETRY] waiting {wait}s before retry...")
                 time.sleep(wait)
     raise last_exception or RuntimeError(f"场景生成失败: {scene_short}")
+
+
+_FEW_SHOT_EXAMPLES = """
+
+【示例】登录功能
+场景：用户登录
+坏用例（严禁）：
+- title: 正常登录；expected_result: 正常
+- title: 正确用户名登录；expected_result: 成功
+- title: 正确密码登录；expected_result: 成功
+原因：测试点重复，且预期结果模糊。
+
+好用例：
+- title: 输入正确用户名和密码登录；expected_result: 系统返回登录成功并跳转至首页
+- title: 输入已禁用账号登录；expected_result: 系统提示"账号已被禁用，请联系管理员"
+- title: 连续 5 次输入错误密码；expected_result: 系统锁定该账号 30 分钟并提示"登录失败次数过多"
+- title: 输入超长用户名（256 个字符）；expected_result: 前端输入框限制最大长度为 20 并提示"用户名长度不能超过 20 个字符"
+"""
 
 
 def generate_test_case(
@@ -492,17 +673,27 @@ def generate_test_case(
     iteration_version: Optional[str] = None,
     supplement: Optional[str] = None,
     knowledge_context: Optional[str] = None,
-    rule_template_id: Optional[int] = None,
-    skill_ids: Optional[List[int]] = None,
+    rules_content: str = "",
+    skills_content: str = "",
     scene_index: int = 0,
     scene_count: int = 1,
-    db: Optional[Session] = None,
     max_cases_per_scene: Optional[int] = None,
+    extra_instruction: Optional[str] = None,
+    module: Optional[str] = None,
+    outline_id: Optional[int] = None,
 ) -> List[dict]:
-    """为单个场景生成多条测试用例，覆盖正面、逆向、边界场景，支持全局补充上下文和知识库参考。"""
+    """为单个场景生成多条测试用例，覆盖正面、逆向、边界场景，支持全局补充上下文和知识库参考。
+
+    extra_instruction：用户针对本次重新生成给出的自然语言指令，优先级最高。
+    """
     req_context = f"\n该场景所属需求为：{requirement}" if requirement else ""
+    module_context = f"\n该场景所属模块为：{module}" if module else ""
     version_context = f"\n该场景所属迭代版本为：{iteration_version}" if iteration_version else ""
     supplement_context = f"\n\n补充要求（全局）：{supplement}" if supplement else ""
+    instruction_context = (
+        f"\n\n【用户针对本次重新生成的额外要求，请最优先严格遵循】：{extra_instruction}"
+        if extra_instruction and extra_instruction.strip() else ""
+    )
     knowledge_section = (
         f"\n\n参考资料（来自知识库）：\n{knowledge_context}\n\n"
         f"请结合以上参考资料深入理解业务系统的需求和规则，生成更准确、更全面的测试用例。"
@@ -518,7 +709,7 @@ def generate_test_case(
 
     prompt = f"""请根据以下测试场景，生成多条完整的结构化测试用例。
 
-测试场景：{safe_scene}{req_context}{version_context}{supplement_context}{knowledge_section}
+测试场景：{safe_scene}{req_context}{module_context}{version_context}{supplement_context}{instruction_context}{knowledge_section}
 
 本次生成上下文：
 - 当前是第 {scene_index + 1} / {scene_count} 个测试场景
@@ -545,93 +736,247 @@ def generate_test_case(
 9. 步骤必须包含 step_no 和 action 字段，action 使用动宾结构
 10. requirement 字段请保持简洁，使用提供的需求描述即可，不要额外扩展
 11. expected_result 必须精准可判定，禁止出现"正常""正确""成功""失败"等模糊词
-12. 输出必须是合法的 JSON 数组，不要有任何其他文字说明{count_constraint}
+12. 输出必须是合法的 JSON，不要有任何其他文字说明{count_constraint}
 
-请严格按照以下 JSON 数组格式输出（不要包含 markdown 代码块标记）：
-[
-  {{
-    "requirement": "{safe_requirement}",
-    "module": "所属模块/功能",
-    "title": "用例标题",
-    "case_type": "测试用例",
-    "priority": "中",
-    "precondition": "执行该用例的前置条件",
-    "owner": "建议的负责人角色",
-    "steps": [
-      {{"step_no": 1, "action": "第一步操作"}},
-      {{"step_no": 2, "action": "第二步操作"}}
-    ],
-    "expected_result": "预期结果描述",
-    "test_data": "需要的测试数据",
-    "scene_index": {scene_index}
-  }},
-  {{
-    ...
-  }}
-]"""
-
-    rules_content = _load_test_case_rules(template_id=rule_template_id, db=db)
-    skills_content = _load_skills_content(skill_ids=skill_ids, db=db)
+请严格按照以下 JSON 格式输出（不要包含 markdown 代码块标记），顶层字段为 `cases`，其值为测试用例数组：
+{{
+  "cases": [
+    {{
+      "requirement": "{safe_requirement}",
+      "module": "所属模块/功能",
+      "title": "用例标题",
+      "case_type": "测试用例",
+      "priority": "中",
+      "precondition": "执行该用例的前置条件",
+      "owner": "建议的负责人角色",
+      "steps": [
+        {{"step_no": 1, "action": "第一步操作"}},
+        {{"step_no": 2, "action": "第二步操作"}}
+      ],
+      "expected_result": "预期结果描述",
+      "test_data": "需要的测试数据",
+      "scene_index": {scene_index}
+    }},
+    {{
+      ...
+    }}
+  ]
+}}"""
 
     system_message_content = rules_content
     if skills_content:
         system_message_content += f"\n\n---\n\n{skills_content}"
+    system_message_content += _FEW_SHOT_EXAMPLES
     if not system_message_content:
-        system_message_content = "你是一个资深测试工程师，擅长根据测试场景生成结构化的测试用例。"
+        system_message_content = "你是一个资深测试工程师，擅长根据测试场景生成结构化的测试用例。" + _FEW_SHOT_EXAMPLES
 
     messages = [
         SystemMessage(content=system_message_content),
         HumanMessage(content=prompt)
     ]
 
+    start = time.perf_counter()
+    response = None
+    structured_error = None
+
+    # 优先使用结构化输出，失败时回退到传统 JSON 解析
     try:
-        response = rag_service.llm.invoke(messages)
+        structured_llm = rag_service.get_structured_llm(TestCaseGenerateOutput)
+        response = structured_llm.invoke(messages)
+        parsed = response
+        result = [c.model_dump() for c in parsed.cases] if parsed and parsed.cases else []
+        logger.info(f"[GENERATE] structured output parsed {len(result)} test case(s) for scene '{scene[:50]}...'")
+        if result:
+            result = _deduplicate_cases(result)
+            _attach_grounding_scores(result, knowledge_context)
+            _record_generate_usage(outline_id, scene_index, response, start)
+            return result
     except Exception as e:
-        print(f"[GENERATE] LLM invoke failed for scene '{scene[:50]}...': {e}")
+        structured_error = e
+        logger.info(f"[GENERATE] structured output failed, fallback to raw JSON parsing: {type(e).__name__}: {e}")
+
+    try:
+        response = rag_service.llm_gen.invoke(messages)
+    except Exception as e:
+        _record_generate_usage(outline_id, scene_index, response, start, error=e)
+        logger.info(f"[GENERATE] LLM invoke failed for scene '{scene[:50]}...': {e}")
         raise
     result_text = response.content
-    print(f"[GENERATE] raw response (first 500 chars): {result_text[:500]}")
+    logger.info(f"[GENERATE] raw response (first 500 chars): {result_text[:500]}")
 
-    # 解析 JSON，优先尝试数组格式，兼容单条对象回退
+    # 解析 JSON，优先尝试顶层 cases 对象，兼容直接数组/对象回退
     try:
         result = json.loads(result_text)
-        if isinstance(result, dict):
-            result = [result]
     except json.JSONDecodeError as json_err:
         cleaned = re.sub(r'```json\s*|\s*```', '', result_text).strip()
-        # 优先匹配 JSON 数组
-        match = re.search(r'\[.*\]', cleaned, re.DOTALL)
+        match = re.search(r'\{{.*\}}', cleaned, re.DOTALL)
         if match:
             try:
                 result = json.loads(match.group())
-                if isinstance(result, dict):
-                    result = [result]
             except json.JSONDecodeError:
-                # 回退到匹配单个对象
-                match = re.search(r'\{{.*\}}', cleaned, re.DOTALL)
+                match = re.search(r'\[.*\]', cleaned, re.DOTALL)
                 if match:
-                    result = [json.loads(match.group())]
+                    result = json.loads(match.group())
                 else:
-                    print(f"[GENERATE] no valid JSON found in response")
-                    raise ValueError(
-                        _format_parse_error(result_text, json_err)
-                    )
+                    _record_generate_usage(outline_id, scene_index, response, start, error=json_err)
+                    logger.info(f"[GENERATE] no valid JSON found in response")
+                    raise ValueError(_format_parse_error(result_text, json_err))
         else:
-            match = re.search(r'\{{.*\}}', cleaned, re.DOTALL)
+            match = re.search(r'\[.*\]', cleaned, re.DOTALL)
             if match:
-                result = [json.loads(match.group())]
+                result = json.loads(match.group())
             else:
-                print(f"[GENERATE] no JSON found in response")
-                raise ValueError(
-                    _format_parse_error(result_text, json_err)
-                )
+                _record_generate_usage(outline_id, scene_index, response, start, error=json_err)
+                logger.info(f"[GENERATE] no JSON found in response")
+                raise ValueError(_format_parse_error(result_text, json_err))
 
+    if isinstance(result, dict):
+        result = result.get("cases", [])
     if not isinstance(result, list):
         result = [result]
 
     result = _deduplicate_cases(result)
-    print(f"[GENERATE] parsed {len(result)} test case(s) for scene '{scene[:50]}...'")
+    _attach_grounding_scores(result, knowledge_context)
+    _record_generate_usage(outline_id, scene_index, response, start, error=structured_error)
+    logger.info(f"[GENERATE] parsed {len(result)} test case(s) for scene '{scene[:50]}...'")
     return result
+
+
+def _attach_grounding_scores(cases: List[dict], knowledge_context: Optional[str]) -> None:
+    """为每个用例附加 grounding score（就地修改）。"""
+    if not knowledge_context:
+        return
+    for case in cases:
+        if isinstance(case, dict):
+            case["_grounding_score"] = _grounding_score(case, knowledge_context)
+
+
+def _record_generate_usage(
+    outline_id: Optional[int],
+    scene_index: int,
+    response,
+    start: float,
+    error: Optional[Exception] = None,
+) -> None:
+    """记录生成调用的 LLM 用量（使用独立 session，避免与主线程 session 冲突）。"""
+    latency_ms = int((time.perf_counter() - start) * 1000)
+    try:
+        with contextlib.closing(SessionLocal()) as usage_db:
+            record_llm_usage(
+                usage_db,
+                outline_id=outline_id,
+                scene_index=scene_index,
+                request_type="generate",
+                response=response,
+                latency_ms=latency_ms,
+                error=error,
+            )
+    except Exception as e:
+        # 用量记录失败不应阻断主流程
+        logger.info(f"[LLM_USAGE] failed to record generate usage: {e}")
+
+
+def _grounding_score(case: dict, knowledge_context: Optional[str]) -> float:
+    """计算用例与知识库上下文的 grounding 分数（简单版本）。
+
+    分数基于用例 title / expected_result 中的关键词在 knowledge_context 中出现的比例。
+    分数低不代表一定错误，仅表示该用例较少被参考资料支撑，需要人工复核。
+    """
+    if not knowledge_context:
+        return 1.0
+
+    text = " ".join(
+        str(case.get(field, "")) for field in ("title", "expected_result", "precondition")
+    )
+    if not text.strip():
+        return 0.0
+
+    # 提取关键词：中文按单字拆分，英文按长度>=3的单词
+    keywords = set(re.findall(r"[^\x00-\x7F]|[a-zA-Z_]{3,}", text))
+    if not keywords:
+        return 0.5
+
+    matched = sum(1 for kw in keywords if kw in knowledge_context)
+    return matched / len(keywords)
+
+
+# prompt 模板里的占位文本，模型有时会原样回填，需要过滤
+_PLACEHOLDER_VALUES = {
+    "所属模块/功能", "用例标题", "执行该用例的前置条件", "建议的负责人角色",
+    "预期结果描述", "需要的测试数据", "该场景对应的需求描述",
+    "第一步操作", "第二步操作",
+}
+# 仅由模糊词构成的预期结果（不可判定）
+_VAGUE_RESULT_WORDS = {"正常", "正确", "成功", "失败", "无异常", "ok", "通过"}
+_ALLOWED_PRIORITIES = {"高", "中", "低"}
+
+
+def _clean_text_field(value) -> Optional[str]:
+    """去除占位文本，返回清洗后的字符串（占位/空 → None）。"""
+    if not value or not isinstance(value, str):
+        return None
+    v = value.strip()
+    if not v or v in _PLACEHOLDER_VALUES:
+        return None
+    return v
+
+
+def _validate_and_clean_cases(cases: List[dict]) -> List[dict]:
+    """轻量质量门禁：归一化字段、过滤占位、清洗空步骤，丢弃明显无效的用例。
+
+    配合「默认通过」审批流，避免占位/空步骤/非法字段的坏用例直接入库流入导出。
+    """
+    cleaned: List[dict] = []
+    dropped = 0
+    for case in cases:
+        if not isinstance(case, dict):
+            dropped += 1
+            continue
+
+        # 标题：占位或空 → 丢弃
+        title = _clean_text_field(case.get("title"))
+        if not title:
+            dropped += 1
+            continue
+        case["title"] = title
+
+        # 步骤清洗：剔除空 action，重排 step_no；全空 → 丢弃
+        raw_steps = case.get("steps") or []
+        steps: List[dict] = []
+        for s in raw_steps:
+            if not isinstance(s, dict):
+                continue
+            action = s.get("action")
+            if isinstance(action, str) and action.strip():
+                steps.append({"step_no": len(steps) + 1, "action": action.strip()})
+        if not steps:
+            dropped += 1
+            continue
+        case["steps"] = steps
+
+        # 优先级归一
+        if case.get("priority") not in _ALLOWED_PRIORITIES:
+            case["priority"] = "中"
+        # 类型固定
+        case["case_type"] = "测试用例"
+
+        # 占位词字段过滤（置空，不丢弃用例）
+        for field in ("module", "requirement", "precondition", "owner", "test_data"):
+            case[field] = _clean_text_field(case.get(field)) or ""
+
+        # 预期结果弱校验：空或纯模糊词 → 仅标记日志，不丢弃
+        er = _clean_text_field(case.get("expected_result"))
+        if not er or er.strip().lower().strip("。.") in _VAGUE_RESULT_WORDS:
+            logger.info(f"[QUALITY] weak expected_result for case '{title[:30]}': {case.get('expected_result')!r}")
+            case["expected_result"] = er or ""
+        else:
+            case["expected_result"] = er
+
+        cleaned.append(case)
+
+    if dropped:
+        logger.info(f"[QUALITY] dropped {dropped} invalid case(s), kept {len(cleaned)}")
+    return cleaned
 
 
 def _build_excel(cases: List[dict]) -> str:
@@ -695,6 +1040,66 @@ def _update_outline(db: Session, outline_id: int, **kwargs):
     db.commit()
 
 
+def _update_outline_progress(outline_id: int, processed_scenes: int) -> None:
+    """使用独立 session 更新生成进度（供异步生成中每个场景完成后调用）。"""
+    try:
+        with contextlib.closing(SessionLocal()) as progress_db:
+            from sqlalchemy import update
+            progress_db.execute(
+                update(TestCaseOutline)
+                .where(TestCaseOutline.id == outline_id)
+                .values(processed_scenes=processed_scenes)
+            )
+            progress_db.commit()
+    except Exception as e:
+        logger.info(f"[GEN_BATCH] outline_id={outline_id}, failed to update progress: {e}")
+
+
+def rebuild_outline_excel(db: Session, outline_id: int) -> Optional[str]:
+    """按数据库中最新的测试用例重建大纲 Excel，排除已驳回用例。
+
+    返回新 Excel 路径；若没有可导出的用例返回 None。
+    用于下载/预览前刷新，确保导出反映重新生成/审批后的最新状态。
+    """
+    cases = (
+        db.query(TestCase)
+        .filter(TestCase.outline_id == outline_id)
+        .filter(TestCase.approval_status != "rejected")
+        .order_by(TestCase.scene_index.asc().nullslast(), TestCase.id.asc())
+        .all()
+    )
+    if not cases:
+        return None
+
+    case_dicts = [
+        {
+            "requirement": c.requirement or "",
+            "module": c.module or "",
+            "title": c.title or "",
+            "case_type": c.case_type or "测试用例",
+            "priority": c.priority or "",
+            "precondition": c.precondition or "",
+            "owner": c.owner or "",
+            "steps": c.steps or [],
+            "expected_result": c.expected_result or "",
+            "test_data": c.test_data or "",
+        }
+        for c in cases
+    ]
+
+    # 删除旧 Excel，避免文件堆积
+    old = db.query(TestCaseOutline.result_file_path).filter(TestCaseOutline.id == outline_id).first()
+    if old and old.result_file_path and os.path.exists(old.result_file_path):
+        try:
+            os.remove(old.result_file_path)
+        except Exception:
+            pass
+
+    excel_path = _build_excel(case_dicts)
+    _update_outline(db, outline_id, result_file_path=excel_path)
+    return excel_path
+
+
 def generate_test_cases_for_outline(
     outline_id: int,
     scenes: List[SceneInfo],
@@ -702,8 +1107,10 @@ def generate_test_cases_for_outline(
     category_ids: Optional[List[int]] = None,
     rule_template_id: Optional[int] = None,
     skill_ids: Optional[List[int]] = None,
+    experiment_id: Optional[str] = None,
+    generation_version: Optional[str] = None,
 ) -> str:
-    """为整个大纲批量生成测试用例并导出为 Excel。返回 Excel 文件路径。"""
+    """为整个大纲批量生成测试用例并导出为 Excel。场景 LLM 调用使用 asyncio 并发，DB 操作保留在主线程。"""
     # 一次性读取需要使用的字段，之后不再访问 ORM 对象属性
     row = db.query(
         TestCaseOutline.id,
@@ -711,85 +1118,170 @@ def generate_test_cases_for_outline(
         TestCaseOutline.supplement,
         TestCaseOutline.content,
         TestCaseOutline.rule_template_id,
+        TestCaseOutline.experiment_id,
+        TestCaseOutline.generation_version,
     ).filter(TestCaseOutline.id == outline_id).first()
     if not row:
-        print(f"[GEN_BATCH] outline_id={outline_id} not found")
+        logger.info(f"[GEN_BATCH] outline_id={outline_id} not found")
         return ""
+
+    # 调用方未传实验追踪字段时，回退到大纲自身记录
+    effective_experiment_id = experiment_id or row.experiment_id
+    effective_generation_version = generation_version or row.generation_version
+
+    # 清理该大纲旧的测试用例：首次生成时为空操作，重新生成时清掉旧数据，
+    # 避免叠加「导出按 DB 重建」后出现新旧重复用例
+    deleted = (
+        db.query(TestCase)
+        .filter(TestCase.outline_id == outline_id)
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    if deleted:
+        logger.info(f"[GEN_BATCH] outline_id={outline_id}, cleared {deleted} old test case(s) before regeneration")
 
     # 如果调用方未传 template_id，使用 outline 自身记录的
     effective_template_id = rule_template_id or row.rule_template_id
 
+    # 一次性加载规则模板和技能内容，避免每个场景重复查询数据库
+    rules_content = _load_test_case_rules(template_id=effective_template_id, db=db)
+    skills_content = _load_skills_content(skill_ids=skill_ids, db=db)
+
+    # 软预算检查：若已超限则记录告警并继续生成
+    try:
+        from app.services.llm_usage_service import check_outline_budget
+        exceeded, used_tokens = check_outline_budget(db, outline_id)
+        if exceeded:
+            logger.info(f"[GEN_BATCH] outline_id={outline_id}, BUDGET WARNING: used={used_tokens}, max={settings.LLM_MAX_TOKENS_PER_OUTLINE}")
+            _update_outline(
+                db, outline_id,
+                error_message=f"本次生成已触发 token 预算告警（已用 {used_tokens}，预算 {settings.LLM_MAX_TOKENS_PER_OUTLINE}），仍将尝试继续生成。",
+            )
+    except Exception as e:
+        logger.info(f"[GEN_BATCH] outline_id={outline_id}, budget check failed: {e}")
+
     # 如果 supplement 为空，回退到 content（仅文字模式下 content 和 supplement 应该一致）
     supplement = row.supplement or row.content or None
-    print(f"[GEN_BATCH] outline_id={outline_id}, scenes={len(scenes)}, supplement={'yes' if supplement else 'no'}, template_id={effective_template_id}, skill_ids={skill_ids}")
+    logger.info(f"[GEN_BATCH] outline_id={outline_id}, scenes={len(scenes)}, supplement={'yes' if supplement else 'no'}, template_id={effective_template_id}, skill_ids={skill_ids}")
 
     # 解析用户指定的总用例数量
     expected_total_count = _parse_expected_case_count(supplement)
-    max_cases_per_scene: Optional[int] = None
+    # 按场景分配用例数预算（余数均摊，修正整除导致的封顶/超量）
+    scene_budgets = _distribute_scene_budget(expected_total_count, len(scenes))
     if expected_total_count is not None and len(scenes) > 0:
-        max_cases_per_scene = max(1, expected_total_count // len(scenes))
-        print(f"[GEN_BATCH] outline_id={outline_id}, expected_total_count={expected_total_count}, max_per_scene={max_cases_per_scene}")
+        logger.info(f"[GEN_BATCH] outline_id={outline_id}, expected_total_count={expected_total_count}, scene_budgets={scene_budgets}")
 
-    # 如果有关联分类，先检索知识库获取业务上下文
-    knowledge_context = ""
+    # 如果有关联分类，按场景检索知识库（解析一次 doc_ids，循环内按 scene 检索，带 query 缓存去重）
+    doc_ids: List[int] = []
+    knowledge_cache: dict = {}
     if category_ids:
-        query = f"{row.title or ''} {supplement or ''}"[:500]
-        knowledge_context = _fetch_knowledge_context(db, category_ids, query, top_k=15)
-        print(f"[GEN_BATCH] outline_id={outline_id}, knowledge_context={'有值' if knowledge_context else '空'} ({len(knowledge_context)} chars)")
+        doc_ids = _resolve_category_doc_ids(db, category_ids)
+        logger.info(f"[GEN_BATCH] outline_id={outline_id}, knowledge doc_ids={len(doc_ids)}")
 
     # 标记为生成中
-    _update_outline(db, outline_id, status="generating", total_scenes=len(scenes), generated_count=0, result_file_path=None)
+    _update_outline(db, outline_id, status="generating", total_scenes=len(scenes), generated_count=0, processed_scenes=0, result_file_path=None)
 
     if not scenes:
-        print(f"[GEN_BATCH] outline_id={outline_id}, no scenes to generate")
+        logger.info(f"[GEN_BATCH] outline_id={outline_id}, no scenes to generate")
         _update_outline(db, outline_id, status="failed", error_message="未提取到任何测试场景")
         return ""
 
-    generated_cases = []
     failed_scenes: List[str] = []
-    for i, scene_info in enumerate(scenes):
-        scene = scene_info.get("scene", "") if isinstance(scene_info, dict) else str(scene_info)
-        try:
-            print(f"[GEN_BATCH] outline_id={outline_id}, generating scene {i+1}/{len(scenes)}: {scene[:60]}...")
-            case_data_list = _generate_test_case_with_retry(
-                scene,
-                requirement=scene_info.get("requirement") if isinstance(scene_info, dict) else None,
-                iteration_version=scene_info.get("iteration_version") if isinstance(scene_info, dict) else None,
-                supplement=supplement,
-                knowledge_context=knowledge_context if knowledge_context else None,
-                rule_template_id=effective_template_id,
-                skill_ids=skill_ids,
-                scene_index=i,
-                scene_count=len(scenes),
-                db=db,
-                max_cases_per_scene=max_cases_per_scene,
-                max_retries=2,
-            )
-            # 校验并归一化 scene_index
-            for case in case_data_list:
-                idx = case.get("scene_index", i)
-                try:
-                    idx = int(idx)
-                except (TypeError, ValueError):
-                    idx = i
-                if not (0 <= idx < len(scenes)):
-                    idx = i
-                case["scene_index"] = idx
-                case["match_status"] = "matched"
-                case["matched_by"] = "ai"
-                case["approval_status"] = "pending"
-            generated_cases.extend(case_data_list)
-            _update_outline(db, outline_id, generated_count=len(generated_cases))
-            print(f"[GEN_BATCH] outline_id={outline_id}, scene {i+1} succeeded, cases={len(case_data_list)}")
-        except Exception as e:
-            scene_desc = scene[:50] if scene else ""
-            print(f"[GEN_BATCH] outline_id={outline_id}, scene {i+1} FAILED [{scene_desc}...]: {e}")
-            failed_scenes.append(f"场景{i+1}: {scene_desc}")
-            continue
 
-    print(f"[GEN_BATCH] outline_id={outline_id}, total succeeded={len(generated_cases)}/{len(scenes)}, failed={len(failed_scenes)}")
+    async def _run_generation() -> List[List[dict]]:
+        """并发执行所有场景的 LLM 生成，返回每个场景的用例列表。"""
+        concurrency = max(1, settings.LLM_GENERATION_CONCURRENCY)
+        semaphore = asyncio.Semaphore(concurrency)
+
+        async def _generate_one_scene(i: int, scene_info: SceneInfo) -> List[dict]:
+            async with semaphore:
+                is_dict = isinstance(scene_info, dict)
+                scene = scene_info.get("scene", "") if is_dict else str(scene_info)
+                requirement = scene_info.get("requirement") if is_dict else None
+                module = scene_info.get("module") if is_dict else None
+                iteration_version = scene_info.get("iteration_version") if is_dict else None
+
+                # 按场景检索知识库（命中缓存则复用）
+                scene_knowledge = None
+                if doc_ids:
+                    scene_query = f"{scene} {requirement or ''}".strip()[:500]
+                    if scene_query in knowledge_cache:
+                        scene_knowledge = knowledge_cache[scene_query]
+                    else:
+                        scene_knowledge = _search_knowledge(doc_ids, scene_query, top_k=8) or None
+                        knowledge_cache[scene_query] = scene_knowledge
+
+                try:
+                    logger.info(f"[GEN_BATCH] outline_id={outline_id}, generating scene {i+1}/{len(scenes)}: {scene[:60]}...")
+                    case_data_list = await asyncio.to_thread(
+                        _generate_test_case_with_retry,
+                        scene,
+                        requirement=requirement,
+                        iteration_version=iteration_version,
+                        module=module,
+                        supplement=supplement,
+                        knowledge_context=scene_knowledge,
+                        rules_content=rules_content,
+                        skills_content=skills_content,
+                        scene_index=i,
+                        scene_count=len(scenes),
+                        max_cases_per_scene=scene_budgets[i] if i < len(scene_budgets) else None,
+                        max_retries=2,
+                        outline_id=outline_id,
+                    )
+                    # 质量门禁：归一化、过滤占位、清洗空步骤、丢弃无效用例
+                    case_data_list = _validate_and_clean_cases(case_data_list)
+                    # 校验并归一化 scene_index
+                    for case in case_data_list:
+                        idx = case.get("scene_index", i)
+                        try:
+                            idx = int(idx)
+                        except (TypeError, ValueError):
+                            idx = i
+                        if not (0 <= idx < len(scenes)):
+                            idx = i
+                        case["scene_index"] = idx
+                        # grounding score 低的用例标记为 unmatched，提示人工复核
+                        score = case.pop("_grounding_score", 1.0)
+                        case["match_status"] = "matched" if score >= 0.3 else "unmatched"
+                        case["matched_by"] = "ai"
+                        case["approval_status"] = "approved"
+                    # 每个场景完成后立即更新进度（使用独立 session）
+                    await asyncio.to_thread(_update_outline_progress, outline_id, i + 1)
+                    logger.info(f"[GEN_BATCH] outline_id={outline_id}, scene {i+1} succeeded, cases={len(case_data_list)}")
+                    return case_data_list
+                except Exception as e:
+                    scene_desc = scene[:50] if scene else ""
+                    logger.info(f"[GEN_BATCH] outline_id={outline_id}, scene {i+1} FAILED [{scene_desc}...]: {e}")
+                    failed_scenes.append(f"场景{i+1}: {scene_desc}")
+                    # 失败的场景也要更新进度
+                    await asyncio.to_thread(_update_outline_progress, outline_id, i + 1)
+                    return []
+
+        return await asyncio.gather(
+            *[_generate_one_scene(i, scene_info) for i, scene_info in enumerate(scenes)]
+        )
+
+    # 并发执行 LLM 生成（DB 操作保留在主线程，避免 session 跨线程问题）
+    results = asyncio.run(_run_generation())
+    generated_cases = [case for case_list in results for case in case_list]
+
+    # 更新生成总数
+    if generated_cases:
+        _update_outline(db, outline_id, generated_count=len(generated_cases))
+
+    # 记录目标数量 vs 实际生成数量差异（total<场景数时会超出目标，明确记录）
+    if expected_total_count is not None:
+        logger.info(f"[GEN_BATCH] outline_id={outline_id}, target_count={expected_total_count}, actual_count={len(generated_cases)}, diff={len(generated_cases) - expected_total_count}")
+    logger.info(f"[GEN_BATCH] outline_id={outline_id}, total succeeded={len(generated_cases)}/{len(scenes)}, failed={len(failed_scenes)}")
     if not generated_cases:
         _update_outline(db, outline_id, status="failed", error_message="所有场景生成失败")
+        return ""
+
+    # 跨场景全局去重：不同 scene 可能生成语义重复的用例，入库前再清一轮
+    generated_cases = _deduplicate_cases_global(generated_cases)
+    if not generated_cases:
+        _update_outline(db, outline_id, status="failed", error_message="去重后无有效用例")
         return ""
 
     # 持久化到 test_cases 表
@@ -811,14 +1303,16 @@ def generate_test_cases_for_outline(
                 scene_index=case.get("scene_index"),
                 match_status="matched",
                 matched_by="ai",
-                approval_status="pending",
+                approval_status="approved",
+                experiment_id=effective_experiment_id,
+                generation_version=effective_generation_version,
             )
             db.add(tc)
         db.commit()
-        print(f"[GEN_BATCH] outline_id={outline_id}, persisted {len(generated_cases)} test case(s) to DB")
+        logger.info(f"[GEN_BATCH] outline_id={outline_id}, persisted {len(generated_cases)} test case(s) to DB")
     except Exception as e:
         db.rollback()
-        print(f"[GEN_BATCH] outline_id={outline_id}, failed to persist test cases: {e}")
+        logger.info(f"[GEN_BATCH] outline_id={outline_id}, failed to persist test cases: {e}")
         _update_outline(db, outline_id, status="failed", error_message=f"用例持久化失败: {str(e)}")
         return ""
 

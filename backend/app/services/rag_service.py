@@ -1,7 +1,8 @@
-import math
-import os
+import contextlib
+import time
 import uuid
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Tuple, Type
+from pydantic import BaseModel
 from langchain_community.vectorstores import Chroma
 from langchain_openai import ChatOpenAI
 from langchain_community.embeddings import OllamaEmbeddings
@@ -13,8 +14,12 @@ from langchain_community.document_loaders import (
     TextLoader,
 )
 
+from app.core.logging import LOGGER as logger
 from app.core.config import settings
+from app.db.session import SessionLocal
 from app.schemas.rag import SearchResult, ChatResponse, SearchResponse
+from app.services.llm_usage_service import record_llm_usage
+from app.services.retrieval import build as build_retrieval_strategy
 
 
 def _load_word_via_xml(file_path: str) -> str:
@@ -47,7 +52,7 @@ def load_word_document(file_path: str) -> List[LCDocument]:
     except Exception as e:
         # python-docx may fail on docs with broken relationships (e.g. images with NULL target).
         # Fall back to direct XML text extraction which ignores relationships.
-        print(f"[RAG] python-docx failed for {file_path}: {e}, falling back to XML extraction")
+        logger.info(f"[RAG] python-docx failed for {file_path}: {e}, falling back to XML extraction")
         text = _load_word_via_xml(file_path)
     return [LCDocument(page_content=text, metadata={"source": file_path})]
 
@@ -130,6 +135,16 @@ class RAGService:
             timeout=settings.LLM_TIMEOUT,
             max_retries=settings.LLM_MAX_RETRIES,
         )
+        # 专门用于结构化生成任务（场景抽取、测试用例生成）的低温 LLM
+        self.llm_gen = ChatOpenAI(
+            openai_api_base=settings.LLM_BASE_URL,
+            openai_api_key=settings.LLM_API_KEY,
+            model=settings.LLM_MODEL,
+            temperature=settings.LLM_GEN_TEMPERATURE,
+            max_tokens=settings.LLM_MAX_TOKENS,
+            timeout=settings.LLM_TIMEOUT,
+            max_retries=settings.LLM_MAX_RETRIES,
+        )
         self.text_splitter = RecursiveCharacterTextSplitter(
             chunk_size=500,
             chunk_overlap=50,
@@ -139,9 +154,19 @@ class RAGService:
             persist_directory=settings.CHROMA_PERSIST_DIR,
             embedding_function=self.embeddings,
         )
+        self.strategy = build_retrieval_strategy(
+            settings.RETRIEVAL_STRATEGY,
+            self.vectorstore,
+            self.embeddings,
+            settings,
+        )
         self.qa_prompt = None
         self.retriever = None
         self._init_qa_chain()
+
+    def get_structured_llm(self, output_schema: Type[BaseModel]) -> Any:
+        """返回一个绑定 Pydantic schema 的结构化输出 LLM。"""
+        return self.llm_gen.with_structured_output(output_schema, method="json_mode")
 
     def _init_qa_chain(self):
         prompt_template = """你是一个专业的智能测试助手。请基于以下检索到的上下文信息和历史对话记录，准确、专业地回答用户的问题。
@@ -162,10 +187,7 @@ class RAGService:
             input_variables=["context", "question", "history"]
         )
 
-        self.retriever = self.vectorstore.as_retriever(
-            search_type="similarity",
-            search_kwargs={"k": 5}
-        )
+        self.retriever = StrategyRetriever(self.strategy, top_k=5)
 
     def load_document(self, file_path: str, file_type: str) -> List[LCDocument]:
         """Load document based on file type."""
@@ -216,9 +238,10 @@ class RAGService:
         except Exception:
             pass
 
-        # Add new chunks
+        # Add new chunks with deterministic IDs so evaluation datasets can reference them
         if chunks:
-            self.vectorstore.add_documents(chunks)
+            chunk_ids = [f"{document_id}_{idx}" for idx in range(len(chunks))]
+            self.vectorstore.add_documents(chunks, ids=chunk_ids)
             self.vectorstore.persist()
 
         return len(chunks)
@@ -235,39 +258,58 @@ class RAGService:
 
     def search_by_document_ids(self, query: str, document_ids: List[int], top_k: int = 15) -> List:
         """在指定文档 ID 范围内检索相关知识 chunk。
-        返回 [(Document, score), ...] 列表
+        返回 [(Document, score), ...] 列表，score 越高表示越相关。
         """
         if not document_ids:
             return []
 
+        filter_metadata = {"document_id": {"$in": document_ids}}
         try:
-            results = self.vectorstore.similarity_search_with_score(
-                query,
-                k=top_k,
-                filter={"document_id": {"$in": document_ids}}
-            )
-            return results
+            return self.strategy.search(query, top_k=top_k, filter_metadata=filter_metadata)
         except Exception as e:
-            print(f"[RAG] search_by_document_ids failed: {e}")
+            logger.info(f"[RAG] search_by_document_ids failed: {e}")
             return []
 
-    def search(self, query: str, top_k: int = 20, filter_metadata: Optional[Dict[str, Any]] = None) -> SearchResponse:
-        """Search knowledge base with score threshold filtering."""
-        kwargs = {"k": top_k}
-        if filter_metadata:
-            kwargs["filter"] = filter_metadata
+    def search_with_strategy(
+        self,
+        query: str,
+        strategy_name: str,
+        top_k: int = 20,
+        filter_metadata: Optional[Dict[str, Any]] = None,
+    ) -> SearchResponse:
+        """Use a specific retrieval strategy for a single query."""
+        from app.services.retrieval import build as build_strategy
 
-        results = self.vectorstore.similarity_search_with_score(query, **kwargs)
+        strategy = build_strategy(strategy_name, self.vectorstore, self.embeddings, settings)
+        return self._build_search_response(query, strategy.search(query, top_k, filter_metadata))
 
-        # 将相对距离归一化到 70%~100%，让相似度数值更好看
-        distances = [float(d) for _, d in results]
-        max_dist = max(distances) if distances else 1.0
+    def search(
+        self,
+        query: str,
+        top_k: int = 20,
+        filter_metadata: Optional[Dict[str, Any]] = None,
+    ) -> SearchResponse:
+        """Search knowledge base with the active strategy."""
+        results = self.strategy.search(query, top_k=top_k, filter_metadata=filter_metadata)
+        return self._build_search_response(query, results)
+
+    def _build_search_response(
+        self,
+        query: str,
+        results: List[Tuple[LCDocument, float]],
+    ) -> SearchResponse:
+        """Normalize scores to 0.7~1.0 and build SearchResponse."""
+        if not results:
+            return SearchResponse(query=query, results=[])
+
+        scores = [float(score) for _, score in results]
+        min_score = min(scores)
+        max_score = max(scores)
 
         search_results = []
-        for (doc, distance), dist in zip(results, distances):
-            if max_dist > 0:
-                # distance 最小的 → 100%，最大的 → 70%
-                similarity = 0.7 + 0.3 * (max_dist - dist) / max_dist
+        for (doc, _), raw_score in zip(results, scores):
+            if max_score > min_score:
+                similarity = 0.7 + 0.3 * (raw_score - min_score) / (max_score - min_score)
             else:
                 similarity = 1.0
             search_results.append(SearchResult(
@@ -297,8 +339,22 @@ class RAGService:
         prompt = self.qa_prompt.format(
             context=context, question=message, history=history_str
         )
+        start = time.perf_counter()
         response = self.llm.invoke(prompt)
         answer = response.content
+        latency_ms = int((time.perf_counter() - start) * 1000)
+        try:
+            with contextlib.closing(SessionLocal()) as usage_db:
+                record_llm_usage(
+                    usage_db,
+                    outline_id=None,
+                    scene_index=None,
+                    request_type="chat",
+                    response=response,
+                    latency_ms=latency_ms,
+                )
+        except Exception as e:
+            logger.info(f"[LLM_USAGE] failed to record chat usage: {e}")
         source_docs = docs
 
         sources = []
@@ -322,6 +378,21 @@ class RAGService:
             session_id=session_id,
             model=settings.LLM_MODEL,
         )
+
+
+class StrategyRetriever:
+    """LangChain-compatible retriever wrapper around a RetrievalStrategy."""
+
+    def __init__(self, strategy, top_k: int = 5):
+        self.strategy = strategy
+        self.top_k = top_k
+
+    def get_relevant_documents(self, query: str) -> List[LCDocument]:
+        results = self.strategy.search(query, top_k=self.top_k)
+        return [doc for doc, _ in results]
+
+    def invoke(self, query: str) -> List[LCDocument]:
+        return self.get_relevant_documents(query)
 
 
 # Singleton

@@ -6,11 +6,13 @@ import {
 import {
   UploadOutlined, DeleteOutlined, ReloadOutlined, SearchOutlined,
   FolderOutlined, PlusOutlined, EditOutlined, FolderOpenOutlined,
+  ReadOutlined,
 } from '@ant-design/icons';
 import { useAuthStore } from '@/stores/authStore';
 import {
   getDocuments, uploadDocument, deleteDocument, reindexDocument,
   updateDocumentCategory, getCategoryTree, createCategory, updateCategory, deleteCategory,
+  convertDocumentWiki,
 } from '@/api/document';
 import PageHeader from '@/components/PageHeader';
 import DataTable from '@/components/DataTable';
@@ -110,6 +112,16 @@ export default function DocumentManage() {
       message.success('重新索引已开始');
     } catch (e) {
       message.error('重新索引失败');
+    }
+  };
+
+  const handleConvertWiki = async (id: number) => {
+    try {
+      await convertDocumentWiki(id);
+      message.success('Wiki 转换已启动');
+      fetchData();
+    } catch (e) {
+      message.error('Wiki 转换失败');
     }
   };
 
@@ -325,6 +337,13 @@ export default function DocumentManage() {
             },
           ].filter(Boolean) as any}
           moreActions={[
+            hasPermission('document:update') && {
+              key: 'wiki',
+              icon: <ReadOutlined />,
+              label: '转 Wiki',
+              onClick: () => handleConvertWiki(record.id),
+              disabled: record.wiki_status === 'processing',
+            },
             hasPermission('document:update') && {
               key: 'move',
               label: '移动',

@@ -1,4 +1,5 @@
 from typing import Optional, List, Dict, Any
+from enum import Enum
 from pydantic import BaseModel
 
 
@@ -6,6 +7,7 @@ class SearchRequest(BaseModel):
     query: str
     top_k: int = 5
     filter_metadata: Optional[Dict[str, Any]] = None
+    strategy: Optional[str] = None  # dense | dense_rerank | hybrid
 
 
 class SearchResult(BaseModel):
@@ -20,6 +22,12 @@ class SearchResult(BaseModel):
 class SearchResponse(BaseModel):
     query: str
     results: List[SearchResult]
+
+
+class RetrievalStrategyEnum(str, Enum):
+    dense = "dense"
+    dense_rerank = "dense_rerank"
+    hybrid = "hybrid"
 
 
 class ChatRequest(BaseModel):

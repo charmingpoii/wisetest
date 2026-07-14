@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+  <defs>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#195FEF" />
+      <stop offset="100%" stop-color="#4472C4" />
+    </linearGradient>
+    <filter id="cardShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="4" flood-color="#000000" flood-opacity="0.08" />
+    </filter>
+    <marker id="arrowHead" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#195FEF" />
+    </marker>
+    <marker id="arrowHeadWarn" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#ED7D31" />
+    </marker>
+  </defs>
+  <rect width="1280" height="720" fill="#FFFFFF" />
+  <text x="80" y="70" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="34" font-weight="bold" fill="url(#titleGrad)">数据加工后半段：生成、校验与交付</text>
+  <line x1="80" y1="118" x2="220" y2="118" stroke="#195FEF" stroke-width="3" />
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M91,152 H611 A10,10 0 0 1 621,162 V382 A10,10 0 0 1 611,392 H91 A10,10 0 0 1 81,382 V162 A10,10 0 0 1 91,152 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M90,150 H610 A10,10 0 0 1 620,160 V380 A10,10 0 0 1 610,390 H90 A10,10 0 0 1 80,380 V160 A10,10 0 0 1 90,150 Z" />
+  <path fill="#ED7D31" d="M83,150 H83 A3,10 0 0 1 86,160 V380 A3,10 0 0 1 83,390 H83 A3,10 0 0 1 80,380 V160 A3,10 0 0 1 83,150 Z" />
+  <path fill="#ED7D31" fill-opacity="0.12" d="M112,168 H136 A10,10 0 0 1 146,178 V178 A10,10 0 0 1 136,188 H112 A10,10 0 0 1 102,178 V178 A10,10 0 0 1 112,168 Z" />
+  <text x="124.0" y="182" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#ED7D31">STEP 05</text>
+  <text x="158.0" y="184" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="20" font-weight="bold" fill="#1A1A1A">Rules 规则校验</text>
+  <path fill="#ED7D31" fill-opacity="0.1" stroke="#ED7D31" stroke-width="1" stroke-opacity="0.5" d="M521,168 H591 A11,11 0 0 1 602,179 V179 A11,11 0 0 1 591,190 H521 A11,11 0 0 1 510,179 V179 A11,11 0 0 1 521,168 Z" />
+  <text x="556.0" y="183" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#ED7D31">ReviewerAgent</text>
+  <text x="102.0" y="218" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#ED7D31">输入：</text>
+  <text x="150.0" y="218" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">GeneratorAgent 生成的测试用例</text>
+  <text x="102.0" y="260" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#ED7D31">处理：</text>
+  <text x="150.0" y="260" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">先执行硬规则校验（重复标题、空步骤、模糊预期、数量偏差、非法优先级），再调 LLM 深度评审</text>
+  <text x="102.0" y="302" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#ED7D31">输出：</text>
+  <text x="150.0" y="302" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">ReviewReport（passed + suggestions）</text>
+  <text x="102.0" y="344" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#ED7D31">协作价值：</text>
+  <text x="150.0" y="344" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">质量门控，未通过场景反馈给 GeneratorAgent 重试</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M671,152 H1191 A10,10 0 0 1 1201,162 V382 A10,10 0 0 1 1191,392 H671 A10,10 0 0 1 661,382 V162 A10,10 0 0 1 671,152 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M670,150 H1190 A10,10 0 0 1 1200,160 V380 A10,10 0 0 1 1190,390 H670 A10,10 0 0 1 660,380 V160 A10,10 0 0 1 670,150 Z" />
+  <path fill="#70AD47" d="M663,150 H663 A3,10 0 0 1 666,160 V380 A3,10 0 0 1 663,390 H663 A3,10 0 0 1 660,380 V160 A3,10 0 0 1 663,150 Z" />
+  <path fill="#70AD47" fill-opacity="0.12" d="M692,168 H716 A10,10 0 0 1 726,178 V178 A10,10 0 0 1 716,188 H692 A10,10 0 0 1 682,178 V178 A10,10 0 0 1 692,168 Z" />
+  <text x="704.0" y="182" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#70AD47">STEP 06</text>
+  <text x="738.0" y="184" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="20" font-weight="bold" fill="#1A1A1A">LLM 智能生成</text>
+  <path fill="#70AD47" fill-opacity="0.1" stroke="#70AD47" stroke-width="1" stroke-opacity="0.5" d="M1101,168 H1171 A11,11 0 0 1 1182,179 V179 A11,11 0 0 1 1171,190 H1101 A11,11 0 0 1 1090,179 V179 A11,11 0 0 1 1101,168 Z" />
+  <text x="1136.0" y="183" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#70AD47">GeneratorAgent</text>
+  <text x="682.0" y="218" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#70AD47">输入：</text>
+  <text x="730.0" y="218" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">state.scenes + plan + knowledge + reviews</text>
+  <text x="682.0" y="260" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#70AD47">处理：</text>
+  <text x="730.0" y="260" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">按场景并行生成，async Semaphore</text>
+  <text x="730.0" y="280" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">控制并发；rag_service.llm_gen + structured LLM</text>
+  <text x="682.0" y="322" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#70AD47">输出：</text>
+  <text x="730.0" y="322" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">state.cases 每个场景的测试用例列表</text>
+  <text x="682.0" y="364" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#70AD47">协作价值：</text>
+  <text x="730.0" y="364" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">按上游 Agent 的作战计划创造性生成用例</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M91,416 H611 A10,10 0 0 1 621,426 V646 A10,10 0 0 1 611,656 H91 A10,10 0 0 1 81,646 V426 A10,10 0 0 1 91,416 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M90,414 H610 A10,10 0 0 1 620,424 V644 A10,10 0 0 1 610,654 H90 A10,10 0 0 1 80,644 V424 A10,10 0 0 1 90,414 Z" />
+  <path fill="#4472C4" d="M83,414 H83 A3,10 0 0 1 86,424 V644 A3,10 0 0 1 83,654 H83 A3,10 0 0 1 80,644 V424 A3,10 0 0 1 83,414 Z" />
+  <path fill="#4472C4" fill-opacity="0.12" d="M112,432 H136 A10,10 0 0 1 146,442 V442 A10,10 0 0 1 136,452 H112 A10,10 0 0 1 102,442 V442 A10,10 0 0 1 112,432 Z" />
+  <text x="124.0" y="446" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#4472C4">STEP 07</text>
+  <text x="158.0" y="448" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="20" font-weight="bold" fill="#1A1A1A">结构化输出</text>
+  <path fill="#4472C4" fill-opacity="0.1" stroke="#4472C4" stroke-width="1" stroke-opacity="0.5" d="M521,432 H591 A11,11 0 0 1 602,443 V443 A11,11 0 0 1 591,454 H521 A11,11 0 0 1 510,443 V443 A11,11 0 0 1 521,432 Z" />
+  <text x="556.0" y="447" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#4472C4">FormatterAgent</text>
+  <text x="102.0" y="482" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#4472C4">输入：</text>
+  <text x="150.0" y="482" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">所有 scene 生成的 cases</text>
+  <text x="102.0" y="524" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#4472C4">处理：</text>
+  <text x="150.0" y="524" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">全局去重、清洗校验、写入 test_cases 表、更新大纲状态、计算 grounding</text>
+  <text x="150.0" y="544" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">score</text>
+  <text x="102.0" y="586" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#4472C4">输出：</text>
+  <text x="150.0" y="586" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">final_cases + 更新后的大纲状态</text>
+  <text x="102.0" y="628" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#4472C4">协作价值：</text>
+  <text x="150.0" y="628" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">把多 Agent 中间产物变成可沉淀、可审计的最终数据</text>
+  <path fill="#FFFFFF" filter="url(#cardShadow)" d="M671,416 H1191 A10,10 0 0 1 1201,426 V646 A10,10 0 0 1 1191,656 H671 A10,10 0 0 1 661,646 V426 A10,10 0 0 1 671,416 Z" />
+  <path fill="#FFFFFF" stroke="#E0E0E0" stroke-width="1" d="M670,414 H1190 A10,10 0 0 1 1200,424 V644 A10,10 0 0 1 1190,654 H670 A10,10 0 0 1 660,644 V424 A10,10 0 0 1 670,414 Z" />
+  <path fill="#4472C4" d="M663,414 H663 A3,10 0 0 1 666,424 V644 A3,10 0 0 1 663,654 H663 A3,10 0 0 1 660,644 V424 A3,10 0 0 1 663,414 Z" />
+  <path fill="#4472C4" fill-opacity="0.12" d="M692,432 H716 A10,10 0 0 1 726,442 V442 A10,10 0 0 1 716,452 H692 A10,10 0 0 1 682,442 V442 A10,10 0 0 1 692,432 Z" />
+  <text x="704.0" y="446" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#4472C4">STEP 08</text>
+  <text x="738.0" y="448" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="20" font-weight="bold" fill="#1A1A1A">Excel 标准导出</text>
+  <path fill="#4472C4" fill-opacity="0.1" stroke="#4472C4" stroke-width="1" stroke-opacity="0.5" d="M1101,432 H1171 A11,11 0 0 1 1182,443 V443 A11,11 0 0 1 1171,454 H1101 A11,11 0 0 1 1090,443 V443 A11,11 0 0 1 1101,432 Z" />
+  <text x="1136.0" y="447" text-anchor="middle" font-family="Consolas, Courier New, monospace" font-size="11" font-weight="bold" fill="#4472C4">FormatterAgent</text>
+  <text x="682.0" y="482" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#4472C4">输入：</text>
+  <text x="730.0" y="482" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">final_cases</text>
+  <text x="682.0" y="524" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#4472C4">处理：</text>
+  <text x="730.0" y="524" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">按企业 Excel 规范导出：需求编号、用例标题、前置条件、测试步骤、预期结果、优先级等</text>
+  <text x="682.0" y="566" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#4472C4">输出：</text>
+  <text x="730.0" y="566" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">excel_path，前端轮询下载</text>
+  <text x="682.0" y="608" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" font-weight="bold" fill="#4472C4">协作价值：</text>
+  <text x="730.0" y="608" font-family="Microsoft YaHei, PingFang SC, Calibri, sans-serif" font-size="13" fill="#1A1A1A">最终交付物，凝聚全部 6 个 Agent 的协作成果</text>
+  <text x="1230" y="698" text-anchor="end" font-family="Consolas, Courier New, monospace" font-size="10" fill="#777777">WiseTest · AI 测试平台 · 第 3 页</text>
+</svg>

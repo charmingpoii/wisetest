@@ -1,0 +1,3 @@
+- RAG 知识检索：RetrieverAgent 按需补充业务上下文；
+- Skills 专业赋能：GeneratorAgent 加载用户自定义 Skill 注入 system prompt；
+- LLM 智能生成：GeneratorAgent 按场景并行生成测试用例。

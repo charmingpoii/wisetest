@@ -1,0 +1,1 @@
+本页展示 9 个数据加工流程的总览。Parser 和 Formatter 作为输入/输出处理模块，不直接调用 LLM，因此不作为 Agent。核心 Agent 包括 PlannerAgent、RetrieverAgent、GeneratorAgent 和 ReviewerAgent。GeneratorAgent 与 ReviewerAgent 之间形成最多 2 轮生成-评审循环。

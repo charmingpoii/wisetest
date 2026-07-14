@@ -2,15 +2,20 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Table, Button, Upload, message, Tag, Modal, Spin,
   Input, Radio, Form, TreeSelect, Select, Progress,
+  Steps, Timeline,
 } from 'antd';
 import {
   UploadOutlined, DeleteOutlined, ReloadOutlined, DownloadOutlined,
   EyeOutlined, PlusOutlined, SafetyCertificateOutlined,
+  LoadingOutlined, FileSearchOutlined, BulbOutlined,
+  DatabaseOutlined, RobotOutlined, CheckCircleOutlined,
+  ExportOutlined, ExclamationCircleOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useAuthStore } from '@/stores/authStore';
 import {
-  createOutline, getOutlines, deleteOutline, regenerateOutline,
+  createOutlineAgentic, startAgenticGeneration, getGenerationRun,
+  getOutlines, deleteOutline,
   previewOutline, downloadOutline,
 } from '@/api/testcase';
 import { getCategoryTree } from '@/api/document';
@@ -71,6 +76,17 @@ export default function TestCaseManage() {
   const [reviewOutlineId, setReviewOutlineId] = useState<number | null>(null);
   const [reviewOutlineTitle, setReviewOutlineTitle] = useState('');
 
+  // Agent 生成进度弹窗状态
+  const [agentModalVisible, setAgentModalVisible] = useState(false);
+  const [agentRunId, setAgentRunId] = useState<number | null>(null);
+  const [agentStatus, setAgentStatus] = useState<string>('pending');
+  const [agentProgress, setAgentProgress] = useState({
+    totalScenes: 0,
+    processedScenes: 0,
+    reviewRound: 0,
+  });
+  const [agentLogs, setAgentLogs] = useState<any[]>([]);
+
   const { hasPermission } = useAuthStore();
 
   const fetchOutlines = useCallback(async () => {
@@ -88,6 +104,50 @@ export default function TestCaseManage() {
   useEffect(() => {
     fetchOutlines();
   }, [fetchOutlines]);
+
+  // 当存在生成中的大纲时，每 2 秒轮询一次进度
+  useEffect(() => {
+    const hasGenerating = outlines.some((o) => o.status === 'generating');
+    if (!hasGenerating) return;
+
+    const timer = setInterval(() => {
+      fetchOutlines();
+    }, 2000);
+
+    return () => clearInterval(timer);
+  }, [outlines, fetchOutlines]);
+
+  // Agent 进度弹窗轮询
+  useEffect(() => {
+    if (!agentModalVisible || !agentRunId) return;
+
+    let stopped = false;
+    const poll = async () => {
+      try {
+        const data = await getGenerationRun(agentRunId);
+        if (!data || stopped) return;
+        setAgentStatus(data.status);
+        setAgentProgress({
+          totalScenes: data.progress?.total_scenes || 0,
+          processedScenes: data.progress?.processed_scenes || 0,
+          reviewRound: data.progress?.review_round || 0,
+        });
+        setAgentLogs(data.logs || []);
+        if (data.status === 'completed' || data.status === 'failed') {
+          fetchOutlines();
+        }
+      } catch (e) {
+        console.error('获取 Agent 进度失败', e);
+      }
+    };
+
+    poll();
+    const timer = setInterval(poll, 2000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [agentModalVisible, agentRunId, fetchOutlines]);
 
   // 加载知识库分类树
   const loadCategoryTree = useCallback(async () => {
@@ -189,7 +249,7 @@ export default function TestCaseManage() {
 
     setCreating(true);
     try {
-      await createOutline({
+      const createRes = await createOutlineAgentic({
         title: title.trim(),
         file: inputMode === 'text_only' ? null : file,
         supplement: inputMode === 'file_only' ? undefined : supplement.trim(),
@@ -197,7 +257,22 @@ export default function TestCaseManage() {
         ruleTemplateId: selectedRuleTemplateId,
         skillIds: selectedSkillIds.length > 0 ? selectedSkillIds : undefined,
       });
-      message.success('创建成功，正在生成测试用例');
+      const outlineId = createRes?.id;
+      if (!outlineId) {
+        throw new Error('创建大纲后未返回 outline_id');
+      }
+
+      const genRes = await startAgenticGeneration(outlineId, {
+        ruleTemplateId: selectedRuleTemplateId,
+        skillIds: selectedSkillIds.length > 0 ? selectedSkillIds : undefined,
+      });
+
+      setAgentRunId(genRes?.run_id || null);
+      setAgentStatus('pending');
+      setAgentProgress({ totalScenes: 0, processedScenes: 0, reviewRound: 0 });
+      setAgentLogs([]);
+
+      message.success('已提交 Agent 生成任务');
       setCreateModalVisible(false);
       resetCreateForm();
       fetchOutlines();
@@ -229,8 +304,17 @@ export default function TestCaseManage() {
     if (!regeneratingId) return;
     setRegenerating(true);
     try {
-      await regenerateOutline(regeneratingId, regenerateTemplateId, regenerateSkillIds);
-      message.success('正在重新生成');
+      const genRes = await startAgenticGeneration(regeneratingId, {
+        ruleTemplateId: regenerateTemplateId,
+        skillIds: regenerateSkillIds.length > 0 ? regenerateSkillIds : undefined,
+      });
+
+      setAgentRunId(genRes?.run_id || null);
+      setAgentStatus('pending');
+      setAgentProgress({ totalScenes: 0, processedScenes: 0, reviewRound: 0 });
+      setAgentLogs([]);
+
+      message.success('已提交 Agent 重新生成任务');
       setRegenerateModalVisible(false);
       setRegeneratingId(null);
       fetchOutlines();
@@ -306,6 +390,18 @@ export default function TestCaseManage() {
     setReviewDrawerVisible(true);
   };
 
+  const handleViewProgress = (record: any) => {
+    if (!record.latest_run_id) {
+      message.warning('暂无生成记录');
+      return;
+    }
+    setAgentRunId(record.latest_run_id);
+    setAgentStatus(record.status === 'failed' ? 'failed' : 'pending');
+    setAgentProgress({ totalScenes: 0, processedScenes: 0, reviewRound: 0 });
+    setAgentLogs([]);
+    setAgentModalVisible(true);
+  };
+
   const columns = [
     { title: '标题', dataIndex: 'title', key: 'title', ellipsis: true },
     {
@@ -320,17 +416,33 @@ export default function TestCaseManage() {
       key: 'progress',
       width: 160,
       render: (_: any, record: any) => {
-        const percent = record.total_scenes
-          ? Math.round((record.generated_count / record.total_scenes) * 100)
-          : 0;
+        const total = record.total_scenes ?? 0;
+        const isCompleted = record.status === 'completed';
+        // 完成后用真实覆盖（有用例的测试点数 covered_scenes）；生成中用已处理测试点展示进度
+        const covered = isCompleted
+          ? (record.covered_scenes ?? 0)
+          : (record.processed_scenes ?? 0);
+        const percent = total ? Math.min(100, Math.round((covered / total) * 100)) : 0;
+        const label = isCompleted ? '测试点覆盖率' : '生成进度';
+        const uncovered = isCompleted ? Math.max(0, total - covered) : 0;
         return (
           <div style={{ minWidth: 120 }}>
+            <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.65)', marginBottom: 2 }}>
+              {label} {percent}%
+              <span style={{ color: uncovered > 0 ? '#fa8c16' : 'rgba(0,0,0,0.45)' }}>
+                （{covered}/{total} 测试点）
+              </span>
+            </div>
             <Progress
               percent={percent}
               size="small"
+              showInfo={false}
               status={record.status === 'failed' ? 'exception' : 'active'}
-              format={() => `${record.generated_count}/${record.total_scenes}`}
             />
+            <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.45)', marginTop: 2 }}>
+              共生成 {record.generated_count ?? 0} 条测试用例
+              {uncovered > 0 ? `，${uncovered} 个测试点未覆盖` : ''}
+            </div>
           </div>
         );
       },
@@ -345,6 +457,25 @@ export default function TestCaseManage() {
         ) : (
           <Tag>未生成</Tag>
         ),
+    },
+    {
+      title: 'LLM 用量',
+      key: 'llm_usage',
+      width: 130,
+      render: (_: any, record: any) => {
+        const tokens = record.llm_tokens ?? 0;
+        const costUsd = record.llm_cost_usd ?? 0;
+        // 粗略按 1 USD = 7.2 CNY 折算，仅作成本感知
+        const costYuan = (costUsd / 1_000_000 * 7.2).toFixed(4);
+        return (
+          <div style={{ fontSize: 12 }}>
+            <div>{tokens.toLocaleString()} tokens</div>
+            {costUsd > 0 && (
+              <div style={{ color: 'rgba(0,0,0,0.45)' }}>≈ ¥{costYuan}</div>
+            )}
+          </div>
+        );
+      },
     },
     {
       title: 'RAG',
@@ -370,6 +501,13 @@ export default function TestCaseManage() {
       width: 200,
       render: (_: any, record: any) => {
         const actions = [
+          {
+            key: 'view-progress',
+            icon: record.status === 'generating' ? <LoadingOutlined /> : <FileSearchOutlined />,
+            label: record.status === 'completed' || record.status === 'failed' ? '查看结果' : '查看进度',
+            onClick: () => handleViewProgress(record),
+            disabled: !record.latest_run_id,
+          },
           {
             key: 'preview',
             icon: <EyeOutlined />,
@@ -414,6 +552,38 @@ export default function TestCaseManage() {
       },
     },
   ];
+
+  const stepItems = [
+    { title: '解析', description: 'ParserAgent', icon: <FileSearchOutlined /> },
+    { title: '规划', description: 'PlannerAgent', icon: <BulbOutlined /> },
+    { title: '检索', description: 'RetrieverAgent', icon: <DatabaseOutlined /> },
+    { title: '生成', description: 'GeneratorAgent', icon: <RobotOutlined /> },
+    { title: '检查', description: 'ReviewerAgent', icon: <CheckCircleOutlined /> },
+    { title: '导出', description: 'FormatterAgent', icon: <ExportOutlined /> },
+  ];
+
+  const getCurrentStep = (status: string) => {
+    const map: Record<string, number> = {
+      pending: 0,
+      parsing: 0,
+      planning: 1,
+      retrieving: 2,
+      generating: 3,
+      reviewing: 4,
+      formatting: 5,
+      completed: 6,
+      failed: 6,
+    };
+    return map[status] ?? 0;
+  };
+
+  const agentPercent =
+    agentProgress.totalScenes > 0
+      ? Math.min(
+          100,
+          Math.round((agentProgress.processedScenes / agentProgress.totalScenes) * 100)
+        )
+      : 0;
 
   return (
     <div>
@@ -663,6 +833,91 @@ export default function TestCaseManage() {
           fetchOutlines();
         }}
       />
+
+      {/* Agent 生成进度 Modal */}
+      <Modal
+        title="测试用例生成进度"
+        open={agentModalVisible}
+        footer={null}
+        closable={true}
+        maskClosable={true}
+        onCancel={() => setAgentModalVisible(false)}
+        width={640}
+      >
+        <Steps
+          current={getCurrentStep(agentStatus)}
+          status={agentStatus === 'failed' ? 'error' : 'process'}
+          size="small"
+          items={stepItems}
+        />
+
+        <div
+          style={{
+            marginTop: 24,
+            padding: 16,
+            background: agentStatus === 'failed' ? '#fff2f0' : '#f6ffed',
+            borderRadius: 8,
+            border: `1px solid ${agentStatus === 'failed' ? '#ffa39e' : '#b7eb8f'}`,
+          }}
+        >
+          <Progress
+            percent={agentPercent}
+            status={agentStatus === 'failed' ? 'exception' : 'active'}
+            format={(percent) => `${percent}%`}
+          />
+          <div
+            style={{
+              marginTop: 12,
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
+            <span>
+              当前阶段：<strong>{stepItems[getCurrentStep(agentStatus)]?.title || agentStatus}</strong>
+            </span>
+            <span style={{ fontSize: 12, color: 'rgba(0,0,0,0.65)' }}>
+              {agentProgress.processedScenes}/{agentProgress.totalScenes} 测试点
+              {agentProgress.reviewRound > 0 && ` · Review 第 ${agentProgress.reviewRound} 轮`}
+            </span>
+          </div>
+          {agentStatus === 'failed' && (
+            <div style={{ marginTop: 12, color: '#ff4d4f', display: 'flex', alignItems: 'center', gap: 8 }}>
+              <ExclamationCircleOutlined />
+              <span>生成失败，请查看下方日志或稍后重试。</span>
+            </div>
+          )}
+        </div>
+
+        <div style={{ marginTop: 24 }}>
+          <div style={{ fontWeight: 500, marginBottom: 12 }}>运行日志</div>
+          {agentLogs.length === 0 ? (
+            <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12 }}>暂无日志</div>
+          ) : (
+            <Timeline style={{ maxHeight: 280, overflow: 'auto' }} mode="left">
+              {agentLogs.map((log: any, i: number) => (
+                <Timeline.Item
+                  key={i}
+                  color={log.agent === 'orchestrator' ? 'blue' : 'gray'}
+                  label={log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : '-'}
+                >
+                  <div style={{ fontWeight: 500 }}>
+                    [{log.agent}] {log.event}
+                    {log.scene_index != null && ` · 场景 ${log.scene_index + 1}`}
+                  </div>
+                  {log.message && (
+                    <div style={{ fontSize: 12, color: 'rgba(0,0,0,0.65)', marginTop: 2 }}>
+                      {log.message}
+                    </div>
+                  )}
+                </Timeline.Item>
+              ))}
+            </Timeline>
+          )}
+        </div>
+      </Modal>
     </div>
   );
 }

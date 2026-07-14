@@ -1,0 +1,72 @@
+{
+  "name": "sample-login-system",
+  "version": "1.0",
+  "description": "示例：登录系统的 RAG 检索评测数据集。可作为模板，替换 document_ids 与 chunk_id 后用于真实评测。",
+  "document_ids": [1],
+  "queries": [
+    {
+      "query": "用户输入正确的手机号和验证码后，应该成功登录并跳转到首页",
+      "relevant_chunks": [
+        { "chunk_id": "1_0" },
+        { "content_substring": "手机号验证码登录成功后，系统应跳转至首页" }
+      ],
+      "metadata": { "module": "登录模块", "test_type": "功能测试" }
+    },
+    {
+      "query": "连续输错密码 5 次后，账户应被锁定 30 分钟",
+      "relevant_chunks": [
+        { "chunk_id": "1_1" },
+        { "content_substring": "连续 5 次密码错误将触发账户锁定" }
+      ],
+      "metadata": { "module": "安全策略", "test_type": "安全测试" }
+    },
+    {
+      "query": "未注册的手机号点击登录时，应提示用户先完成注册",
+      "relevant_chunks": [
+        { "chunk_id": "1_2" },
+        { "content_substring": "未注册手机号登录时返回" }
+      ],
+      "metadata": { "module": "登录模块", "test_type": "异常测试" }
+    },
+    {
+      "query": "登录接口应支持 HTTPS 传输，防止明文传输密码",
+      "relevant_chunks": [
+        { "chunk_id": "1_3" },
+        { "content_substring": "所有登录相关接口必须通过 HTTPS 访问" }
+      ],
+      "metadata": { "module": "接口安全", "test_type": "安全测试" }
+    },
+    {
+      "query": "用户点击退出登录后，Session 应立即失效",
+      "relevant_chunks": [
+        { "chunk_id": "1_4" },
+        { "content_substring": "退出登录后服务端 Session 应立即失效" }
+      ],
+      "metadata": { "module": "会话管理", "test_type": "功能测试" }
+    },
+    {
+      "query": "登录页面在 3 秒内应完成加载，接口响应时间不超过 500ms",
+      "relevant_chunks": [
+        { "chunk_id": "1_5" },
+        { "content_substring": "登录接口 P95 响应时间应小于 500ms" }
+      ],
+      "metadata": { "module": "性能指标", "test_type": "性能测试" }
+    },
+    {
+      "query": "记住密码功能应使用加密存储，不能明文保存用户凭证",
+      "relevant_chunks": [
+        { "chunk_id": "1_6" },
+        { "content_substring": "记住密码功能采用 AES-256 加密存储 Token" }
+      ],
+      "metadata": { "module": "安全策略", "test_type": "安全测试" }
+    },
+    {
+      "query": "第三方微信扫码登录失败时，应给出明确的错误提示并支持重试",
+      "relevant_chunks": [
+        { "chunk_id": "1_7" },
+        { "content_substring": "微信扫码登录异常时应提示用户重新扫码" }
+      ],
+      "metadata": { "module": "第三方登录", "test_type": "异常测试" }
+    }
+  ]
+}

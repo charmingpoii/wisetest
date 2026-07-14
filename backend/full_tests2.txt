@@ -1,0 +1,109 @@
+........................................................................ [ 64%]
+........................................                                 [100%]
+============================== warnings summary ===============================
+app\core\config.py:6
+  D:\CC\CC-TEST\backend\app\core\config.py:6: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class Settings(BaseSettings):
+
+tests/integration/api/test_auth_api.py::test_login_success
+  D:\CC\CC-TEST\backend\app\schemas\audit.py:7: PydanticDeprecatedSince20: Support for class-based `config` is deprecated, use ConfigDict instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    class AuditLogOut(BaseModel):
+
+tests/integration/api/test_auth_api.py: 406 warnings
+tests/integration/api/test_auto_test_api.py: 334 warnings
+tests/integration/api/test_dashboard_api.py: 324 warnings
+tests/integration/api/test_documents_api.py: 703 warnings
+tests/integration/api/test_evaluation_api.py: 331 warnings
+tests/integration/api/test_generation_runs_api.py: 255 warnings
+tests/integration/api/test_roles_api.py: 902 warnings
+tests/integration/api/test_smoke.py: 80 warnings
+tests/integration/api/test_testcases_api.py: 1034 warnings
+tests/integration/api/test_users_api.py: 574 warnings
+tests/integration/api/test_wiki_api.py: 486 warnings
+tests/unit/test_agentic_service.py: 12 warnings
+tests/unit/test_llm_optimization.py: 4 warnings
+tests/unit/test_wiki_service.py: 46 warnings
+  C:\Users\HUAWEI\AppData\Local\Programs\Python\Python313\Lib\site-packages\sqlalchemy\sql\schema.py:3623: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return util.wrap_callable(lambda ctx: fn(), fn)  # type: ignore
+
+tests/integration/api/test_auth_api.py: 4 warnings
+tests/integration/api/test_auto_test_api.py: 4 warnings
+tests/integration/api/test_dashboard_api.py: 4 warnings
+tests/integration/api/test_documents_api.py: 8 warnings
+tests/integration/api/test_evaluation_api.py: 3 warnings
+tests/integration/api/test_generation_runs_api.py: 3 warnings
+tests/integration/api/test_roles_api.py: 11 warnings
+tests/integration/api/test_testcases_api.py: 11 warnings
+tests/integration/api/test_users_api.py: 7 warnings
+tests/integration/api/test_wiki_api.py: 6 warnings
+  D:\CC\CC-TEST\backend\app\core\security.py:28: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    expire = datetime.utcnow() + expires_delta
+
+tests/integration/api/test_auth_api.py: 4 warnings
+tests/integration/api/test_auto_test_api.py: 4 warnings
+tests/integration/api/test_dashboard_api.py: 4 warnings
+tests/integration/api/test_documents_api.py: 8 warnings
+tests/integration/api/test_evaluation_api.py: 3 warnings
+tests/integration/api/test_generation_runs_api.py: 3 warnings
+tests/integration/api/test_roles_api.py: 11 warnings
+tests/integration/api/test_testcases_api.py: 11 warnings
+tests/integration/api/test_users_api.py: 7 warnings
+tests/integration/api/test_wiki_api.py: 6 warnings
+  D:\CC\CC-TEST\backend\app\services\auth_service.py:35: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    user.last_login = datetime.utcnow()
+
+tests/integration/api/test_auth_api.py: 5 warnings
+tests/integration/api/test_auto_test_api.py: 4 warnings
+tests/integration/api/test_dashboard_api.py: 4 warnings
+tests/integration/api/test_documents_api.py: 8 warnings
+tests/integration/api/test_evaluation_api.py: 4 warnings
+tests/integration/api/test_generation_runs_api.py: 3 warnings
+tests/integration/api/test_roles_api.py: 11 warnings
+tests/integration/api/test_smoke.py: 1 warning
+tests/integration/api/test_testcases_api.py: 11 warnings
+tests/integration/api/test_users_api.py: 7 warnings
+tests/integration/api/test_wiki_api.py: 6 warnings
+tests/unit/test_agentic_service.py: 2 warnings
+tests/unit/test_generator_agent.py: 2 warnings
+tests/unit/test_llm_optimization.py: 3 warnings
+tests/unit/test_wiki_service.py: 2 warnings
+  D:\CC\CC-TEST\backend\tests\conftest.py:163: SAWarning: Can't sort tables for DROP; an unresolvable foreign key dependency exists between tables: test_case_rule_templates, users; and backend does not support ALTER.  To restore at least a partial sort, apply use_alter=True to ForeignKey and ForeignKeyConstraint objects involved in the cycle to mark these as known cycles that will be ignored.
+    Base.metadata.drop_all(bind=engine)
+
+tests/integration/api/test_dashboard_api.py::test_dashboard_stats
+tests/integration/api/test_dashboard_api.py::test_dashboard_stats_testcase
+  D:\CC\CC-TEST\backend\app\api\dashboard.py:22: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    today = datetime.utcnow().date()
+
+tests/integration/api/test_documents_api.py: 12 warnings
+tests/unit/test_wiki_service.py: 10 warnings
+  D:\CC\CC-TEST\backend\app\services\wiki_service.py:119: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    return datetime.utcnow().strftime("%Y-%m-%d")
+
+tests/integration/api/test_documents_api.py::test_upload_text_document
+tests/integration/api/test_documents_api.py::test_get_document
+tests/integration/api/test_documents_api.py::test_delete_document
+tests/unit/test_wiki_service.py::test_wiki_links_resolve_to_created_entity_and_concept_pages
+tests/unit/test_wiki_service.py::test_delete_document_removes_source_wiki_page
+  D:\CC\CC-TEST\backend\app\services\wiki_service.py:536: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+
+tests/integration/api/test_generation_runs_api.py: 3 warnings
+tests/unit/test_agentic_service.py: 4 warnings
+tests/unit/test_agents_state.py: 2 warnings
+tests/unit/test_generator_agent.py: 6 warnings
+tests/unit/test_planner_agent.py: 7 warnings
+tests/unit/test_reviewer_agent.py: 10 warnings
+  D:\CC\CC-TEST\backend\app\agents\state.py:119: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    timestamp=datetime.utcnow(),
+
+tests/integration/api/test_generation_runs_api.py: 2 warnings
+tests/unit/test_agentic_service.py: 14 warnings
+  D:\CC\CC-TEST\backend\app\services\agentic_service.py:197: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    run.updated_at = datetime.utcnow()
+
+tests/integration/api/test_testcases_api.py::test_finish_review
+  D:\CC\CC-TEST\backend\app\api\testcases.py:883: DeprecationWarning: datetime.datetime.utcnow() is deprecated and scheduled for removal in a future version. Use timezone-aware objects to represent datetimes in UTC: datetime.datetime.now(datetime.UTC).
+    outline.reviewed_at = datetime.utcnow()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html

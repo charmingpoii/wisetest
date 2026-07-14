@@ -35,7 +35,16 @@
       "WebFetch(domain:localhost)",
       "Bash(curl *)",
       "Bash(git add *)",
-      "Bash(git commit -q -m ' *)"
+      "Bash(git commit -q -m ' *)",
+      "Bash(git push *)",
+      "Bash(python -c \"import docx; print\\('docx ok'\\)\")",
+      "Bash(python -c \"import pptx; print\\('pptx ok'\\)\")",
+      "Bash(python *)",
+      "Bash(find . -maxdepth 2 -iname \"readme*\")",
+      "Bash(ls -la plan/)",
+      "Bash(python -c \"from app.api.testcases import router; print\\('import ok, routes:', len\\([r for r in router.routes]\\)\\)\")",
+      "Bash(docker compose *)",
+      "mcp__ide__executeCode"
     ]
   }
 }

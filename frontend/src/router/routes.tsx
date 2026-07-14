@@ -6,12 +6,15 @@ const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const DocumentManage = lazy(() => import('@/pages/DocumentManage'));
 const KnowledgeSearch = lazy(() => import('@/pages/KnowledgeSearch'));
 const RAGChat = lazy(() => import('@/pages/RAGChat'));
+const RAGEval = lazy(() => import('@/pages/RAGEval'));
+const Wiki = lazy(() => import('@/pages/Wiki'));
 const UserManage = lazy(() => import('@/pages/UserManage'));
 const RoleManage = lazy(() => import('@/pages/RoleManage'));
 const TestCaseManage = lazy(() => import('@/pages/TestCaseManage'));
 const RuleTemplateManage = lazy(() => import('@/pages/RuleTemplateManage'));
 const SkillManage = lazy(() => import('@/pages/SkillManage'));
 const AuditLogManage = lazy(() => import('@/pages/AuditLogManage'));
+const AutoTestManage = lazy(() => import('@/pages/AutoTestManage'));
 
 export interface RouteConfig {
   path: string;
@@ -50,6 +53,18 @@ export const privateRoutes: RouteConfig[] = [
     element: <RAGChat />,
     title: '智能对话',
     permission: 'knowledge:chat',
+  },
+  {
+    path: '/knowledge/eval',
+    element: <RAGEval />,
+    title: 'RAG 评估',
+    permission: 'knowledge:eval',
+  },
+  {
+    path: '/knowledge/wiki',
+    element: <Wiki />,
+    title: 'Wiki 知识库',
+    permission: 'document:view',
   },
   {
     path: '/testcases',
@@ -92,5 +107,17 @@ export const privateRoutes: RouteConfig[] = [
     element: <AuditLogManage />,
     title: '审计日志',
     permission: 'audit:view',
+  },
+  {
+    path: '/auto-test',
+    element: <Navigate to="/auto-test/reports" replace />,
+    title: '自动化测试',
+    permission: 'auto_test:view',
+  },
+  {
+    path: '/auto-test/reports',
+    element: <AutoTestManage />,
+    title: '测试报告',
+    permission: 'auto_test:view',
   },
 ];

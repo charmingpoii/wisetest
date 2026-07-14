@@ -1,0 +1,133 @@
+{
+  "source": "D:\\CC\\CC-TEST\\docs\\基于Rag+Skills+Rules+LLM的测试用例生成平台.pptx",
+  "slide_count": 10,
+  "canvas": {
+    "width_px": 1707,
+    "height_px": 960,
+    "aspect": 1.7778
+  },
+  "theme": {
+    "palette": {
+      "background": "#FFFFFF",
+      "background_alt": "#EEEEEE",
+      "text": "#000000",
+      "text_alt": "#333333",
+      "hyperlink": "#0563C1",
+      "accent1": "#8DAAC2",
+      "accent2": "#ED7D31",
+      "accent3": "#A5A5A5",
+      "accent4": "#FFC000",
+      "accent5": "#4472C4",
+      "accent6": "#70AD47",
+      "primary": "#8DAAC2"
+    },
+    "fonts": {
+      "title": {
+        "latin": "Calibri Light"
+      },
+      "body": {
+        "latin": "Calibri"
+      }
+    },
+    "sizes": {
+      "title": 44.0,
+      "body": 32.0,
+      "body_levels": [
+        32.0,
+        28.0,
+        24.0,
+        20.0,
+        20.0,
+        20.0,
+        20.0,
+        20.0,
+        20.0
+      ]
+    }
+  },
+  "observed": {
+    "fonts": {
+      "latin": [
+        {
+          "value": "MiSans",
+          "count": 213
+        }
+      ],
+      "ea": [
+        {
+          "value": "MiSans",
+          "count": 213
+        }
+      ]
+    },
+    "sizes_pt": [
+      {
+        "value": 16.0,
+        "count": 63
+      },
+      {
+        "value": 13.0,
+        "count": 36
+      },
+      {
+        "value": 14.0,
+        "count": 29
+      },
+      {
+        "value": 24.0,
+        "count": 11
+      },
+      {
+        "value": 22.0,
+        "count": 10
+      },
+      {
+        "value": 58.7,
+        "count": 6
+      },
+      {
+        "value": 18.0,
+        "count": 4
+      },
+      {
+        "value": 20.0,
+        "count": 4
+      }
+    ],
+    "colors": [
+      {
+        "value": "#FFFFFF",
+        "count": 138
+      },
+      {
+        "value": "#E0E0E0",
+        "count": 120
+      },
+      {
+        "value": "#195FEF",
+        "count": 66
+      },
+      {
+        "value": "#1A1A1A",
+        "count": 51
+      },
+      {
+        "value": "#0044CE",
+        "count": 14
+      },
+      {
+        "value": "#333333",
+        "count": 13
+      },
+      {
+        "value": "#555555",
+        "count": 13
+      },
+      {
+        "value": "#000000",
+        "count": 12
+      }
+    ]
+  },
+  "layout_sizes_pt": []
+}
