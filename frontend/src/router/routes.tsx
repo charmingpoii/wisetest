@@ -63,7 +63,7 @@ export const privateRoutes: RouteConfig[] = [
   {
     path: '/knowledge/wiki',
     element: <Wiki />,
-    title: 'Wiki 知识库',
+    title: 'Wiki',
     permission: 'document:view',
   },
   {
@@ -110,14 +110,19 @@ export const privateRoutes: RouteConfig[] = [
   },
   {
     path: '/auto-test',
-    element: <Navigate to="/auto-test/reports" replace />,
+    element: <Navigate to="/auto-test/projects" replace />,
     title: '自动化测试',
     permission: 'auto_test:view',
   },
   {
-    path: '/auto-test/reports',
+    path: '/auto-test/projects',
     element: <AutoTestManage />,
-    title: '测试报告',
+    title: '接口测试脚本',
+    permission: 'auto_test:view',
+  },
+  {
+    path: '/auto-test/reports',
+    element: <Navigate to="/auto-test/projects" replace />,
     permission: 'auto_test:view',
   },
 ];

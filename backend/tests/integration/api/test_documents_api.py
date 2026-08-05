@@ -1,4 +1,5 @@
 import io
+from unittest.mock import Mock
 
 
 def test_list_documents(authorized_client):
@@ -36,6 +37,22 @@ def test_get_document(authorized_client):
     data = resp.json()
     assert data["code"] == 200
     assert data["data"]["id"] == doc_id
+
+
+def test_reindex_stays_pending_until_worker_claims(authorized_client, monkeypatch):
+    file = io.BytesIO(b"content")
+    upload = authorized_client.post(
+        "/documents/upload",
+        files={"file": ("pending.md", file, "text/markdown")},
+    )
+    doc_id = upload.json()["data"]["id"]
+    monkeypatch.setattr("app.api.documents.enqueue_job", Mock())
+
+    response = authorized_client.post(f"/documents/{doc_id}/reindex")
+    document = authorized_client.get(f"/documents/{doc_id}").json()["data"]
+
+    assert response.status_code == 200
+    assert document["status"] == "pending"
 
 
 def test_delete_document(authorized_client, mock_rag_service):

@@ -6,6 +6,7 @@ interface Message {
   role: 'user' | 'assistant';
   content: string;
   sources?: any[];
+  chat_history_id?: number;
 }
 
 interface RagChatState {
@@ -18,7 +19,9 @@ interface RagChatState {
   clear: () => void;
 }
 
-const stored = storage.get('ragChat') || {};
+type StoredRagChat = Pick<RagChatState, 'messages' | 'sessionId' | 'input'>;
+
+const stored = storage.get<Partial<StoredRagChat>>('ragChat') || {};
 
 export const useRagChatStore = create<RagChatState>((set) => ({
   messages: stored.messages || [],
@@ -26,19 +29,19 @@ export const useRagChatStore = create<RagChatState>((set) => ({
   input: stored.input || '',
 
   setMessages: (messages) => {
-    const next = { ...storage.get('ragChat'), messages };
+    const next = { ...(storage.get<Partial<StoredRagChat>>('ragChat') || {}), messages };
     storage.set('ragChat', next);
     set({ messages });
   },
 
   setSessionId: (sessionId) => {
-    const next = { ...storage.get('ragChat'), sessionId };
+    const next = { ...(storage.get<Partial<StoredRagChat>>('ragChat') || {}), sessionId };
     storage.set('ragChat', next);
     set({ sessionId });
   },
 
   setInput: (input) => {
-    const next = { ...storage.get('ragChat'), input };
+    const next = { ...(storage.get<Partial<StoredRagChat>>('ragChat') || {}), input };
     storage.set('ragChat', next);
     set({ input });
   },

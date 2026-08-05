@@ -1,10 +1,10 @@
 import os
-import shutil
-import uuid
+import mimetypes
 from typing import Optional, List
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.uploads import save_managed_upload
 from app.db.models import Document, Category, WikiPage, WikiLink
 from app.schemas.document import DocumentCreate, DocumentOut, DocumentList
 
@@ -19,8 +19,14 @@ def create_document_record(db: Session, doc_in: DocumentCreate) -> Document:
         original_name=doc_in.original_name,
         file_path=doc_in.file_path,
         file_type=doc_in.file_type,
+        mime_type=doc_in.mime_type or mimetypes.guess_type(doc_in.original_name)[0] or "application/octet-stream",
         file_size=doc_in.file_size,
+        storage_backend=doc_in.storage_backend,
+        storage_key=doc_in.storage_key or os.path.basename(doc_in.file_path),
         status="pending",
+        parse_status="pending",
+        index_status="pending",
+        preview_status="pending" if doc_in.file_type.lower() in {".doc", ".xls"} else "not_required",
         uploaded_by=doc_in.uploaded_by,
         category_id=doc_in.category_id,
     )
@@ -42,10 +48,23 @@ def update_document_status(
     if not doc:
         return None
     doc.status = status
+    if status == "pending":
+        doc.parse_status = "pending"
+        doc.index_status = "pending"
+    elif status == "processing":
+        doc.parse_status = "processing"
+    elif status == "completed":
+        doc.parse_status = "completed"
+        doc.index_status = "completed"
+    elif status == "failed":
+        doc.index_status = "failed"
     if chunk_count is not None:
         doc.chunk_count = chunk_count
     if error_message is not None:
         doc.error_message = error_message
+        doc.index_error = error_message
+    elif status in {"pending", "processing", "completed"}:
+        doc.error_message = None
     if meta_info is not None:
         doc.meta_info = meta_info
     db.commit()
@@ -100,10 +119,17 @@ def delete_document(db: Session, doc_id: int) -> bool:
         pass
     # Delete physical file
     try:
-        if os.path.exists(doc.file_path):
-            os.remove(doc.file_path)
+        from app.services.storage_service import document_storage_key, get_storage
+        get_storage(doc.storage_backend).delete(document_storage_key(doc))
     except Exception:
+        # Old rows may point outside the configured upload root; preserve the
+        # historical best-effort behavior without weakening managed-path checks.
         pass
+    if doc.preview_storage_key:
+        try:
+            get_storage(doc.preview_storage_backend).delete(doc.preview_storage_key)
+        except Exception:
+            pass
     db.delete(doc)
     db.commit()
     return True
@@ -136,25 +162,13 @@ def list_documents(
 
 def save_upload_file(upload_file, filename: Optional[str] = None) -> tuple:
     """Save uploaded file to disk, return (filename, file_path, file_size, file_type)"""
-    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-
-    ext = os.path.splitext(upload_file.filename)[1].lower()
-    if ext not in settings.ALLOWED_EXTENSIONS:
-        raise ValueError(f"不支持的文件格式: {ext}")
-
-    if not filename:
-        filename = f"{uuid.uuid4().hex}{ext}"
-    file_path = os.path.join(settings.UPLOAD_DIR, filename)
-
-    with open(file_path, "wb") as f:
-        shutil.copyfileobj(upload_file.file, f)
-
-    file_size = os.path.getsize(file_path)
-    if file_size > settings.MAX_UPLOAD_SIZE:
-        os.remove(file_path)
-        raise ValueError(f"文件大小超过限制 ({settings.MAX_UPLOAD_SIZE // 1024 // 1024}MB)")
-
-    return filename, file_path, file_size, ext
+    _, stored_name, file_path, file_size = save_managed_upload(
+        upload_file.file,
+        upload_file.filename,
+        allowed_extensions=settings.ALLOWED_EXTENSIONS,
+        max_size=settings.MAX_UPLOAD_SIZE,
+    )
+    return stored_name, file_path, file_size, os.path.splitext(stored_name)[1]
 
 
 # === Category CRUD ===

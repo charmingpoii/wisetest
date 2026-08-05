@@ -1,7 +1,8 @@
 """Generator Agent: generate test cases for each scene concurrently."""
 
 import concurrent.futures
-from typing import Dict, List, Optional
+import json
+from typing import Callable, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,7 @@ from app.services.testcase_service import (
     _generate_test_case_with_retry,
     _load_skills_content,
     _load_test_case_rules,
+    _deduplicate_cases,
     _validate_and_clean_cases,
 )
 
@@ -26,8 +28,13 @@ class GeneratorAgent(BaseAgent):
 
     name = "generator"
 
-    def __init__(self, db: Optional[Session] = None):
+    def __init__(
+        self,
+        db: Optional[Session] = None,
+        on_scene_completed: Optional[Callable[[TestCaseGenerationState], None]] = None,
+    ):
         self.db = db
+        self.on_scene_completed = on_scene_completed
 
     def run(self, state: TestCaseGenerationState, attempt: int = 0) -> TestCaseGenerationState:
         state.status = "generating"
@@ -47,10 +54,13 @@ class GeneratorAgent(BaseAgent):
                 template_id=state.rule_template_id,
                 db=db,
             )
-            skills_content = _load_skills_content(
-                skill_ids=state.skill_ids,
-                db=db,
-            )
+            scene_skills_content = {
+                index: _load_skills_content(
+                    skill_ids=config.get("skill_ids", []),
+                    db=db,
+                )
+                for index, config in state.effective_scene_skills.items()
+            }
         finally:
             if self.db is None:
                 db.close()
@@ -79,16 +89,31 @@ class GeneratorAgent(BaseAgent):
             meta={"attempt": attempt, "target_scenes": targets},
         )
 
-        results = self._generate_scenes(
+        self._generate_scenes(
             state,
             targets,
             supplement,
             rules_content,
-            skills_content,
+            scene_skills_content,
+            attempt,
         )
-
-        for scene_index, case_list in results.items():
-            state.cases[scene_index] = case_list
+        target_set = set(targets)
+        state.count_diagnostics["missing_items"] = [
+            item
+            for item in state.count_diagnostics.get("missing_items", [])
+            if item.get("type") != "exact_count" or item.get("scene_index") not in target_set
+        ]
+        for scene_index in targets:
+            plan = state.plan.get(scene_index)
+            actual = len(state.cases.get(scene_index, []))
+            if plan and plan.target_count is not None and actual < plan.target_count:
+                state.count_diagnostics.setdefault("missing_items", []).append({
+                    "scene_index": scene_index,
+                    "type": "exact_count",
+                    "target": plan.target_count,
+                    "actual": actual,
+                })
+        state.count_diagnostics["actual_total"] = sum(len(items) for items in state.cases.values())
 
         processed = sum(1 for v in state.cases.values() if v)
         state.add_log(
@@ -105,7 +130,8 @@ class GeneratorAgent(BaseAgent):
         targets: List[int],
         supplement: str,
         rules_content: str,
-        skills_content: str,
+        scene_skills_content: Dict[int, str],
+        attempt: int,
     ) -> Dict[int, List[dict]]:
         """使用线程池并发生成指定场景的用例，避免 asyncio 事件循环嵌套问题。"""
         concurrency = max(1, settings.LLM_GENERATION_CONCURRENCY)
@@ -119,18 +145,52 @@ class GeneratorAgent(BaseAgent):
             iteration_version = scene_info.get("iteration_version") if is_dict else None
 
             plan = state.plan.get(scene_index)
-            max_cases = plan.target_count if plan and plan.target_count is not None else None
-            extra_instruction = None
-            if scene_index in state.reviews:
-                extra_instruction = state.reviews[scene_index].suggestions
+            target_count = plan.target_count if plan else None
+            previous_cases = list(state.cases.get(scene_index, [])) if scene_index in state.reviews else []
+            review = state.reviews.get(scene_index)
+            replace_indices = set(review.replace_case_indices if review else [])
+            kept_cases = [case for index, case in enumerate(previous_cases) if index not in replace_indices]
+            if attempt == 0:
+                generation_limit = target_count or (plan.max_count if plan else None)
+            else:
+                remaining_capacity = max(0, (plan.max_count if plan and plan.max_count is not None else len(kept_cases) + 3) - len(kept_cases))
+                requested = review.additional_count if review else 0
+                if requested <= 0 and target_count is not None:
+                    requested = max(0, target_count - len(kept_cases))
+                generation_limit = min(remaining_capacity, max(1, requested)) if remaining_capacity else 0
+            retry_payload = {
+                "missing_required_items": review.missing_required_items if review else [],
+                "replace_case_indices": sorted(replace_indices),
+                "additional_count": generation_limit if attempt else 0,
+                "review_suggestions": review.suggestions if review else None,
+            }
+            extra_instruction = (
+                "AUTHORITATIVE SCENE PLAN:\n"
+                + json.dumps(plan.model_dump(mode="json") if plan else {}, ensure_ascii=False)
+                + "\nRETRY INSTRUCTION:\n"
+                + json.dumps(retry_payload, ensure_ascii=False)
+            )
 
             knowledge_context = state.knowledge.get(scene_index)
+            scene_skill_config = state.effective_scene_skills.get(scene_index, {})
+            scene_rules = (
+                rules_content
+                + "\n\nSTRUCTURED RULE CONSTRAINTS (authoritative):\n"
+                + json.dumps(state.effective_rule_config, ensure_ascii=False)
+            )
+            scene_skills = (
+                scene_skills_content.get(scene_index, "")
+                + "\n\nSTRUCTURED SKILL CHECKLIST FOR THIS SCENE:\n"
+                + json.dumps(scene_skill_config, ensure_ascii=False)
+            )
 
             try:
                 logger.info(
                     f"[GENERATOR] outline_id={state.outline_id}, "
                     f"scene {scene_index + 1}/{len(state.scenes)}: {scene[:60]}..."
                 )
+                if attempt > 0 and generation_limit <= 0:
+                    return scene_index, kept_cases
                 case_data_list = _generate_test_case_with_retry(
                     scene,
                     requirement=requirement,
@@ -138,16 +198,28 @@ class GeneratorAgent(BaseAgent):
                     module=module,
                     supplement=supplement,
                     knowledge_context=knowledge_context,
-                    rules_content=rules_content,
-                    skills_content=skills_content,
+                    rules_content=scene_rules,
+                    skills_content=scene_skills,
                     scene_index=scene_index,
                     scene_count=len(state.scenes),
-                    max_cases_per_scene=max_cases,
+                    max_cases_per_scene=generation_limit,
                     max_retries=2,
                     extra_instruction=extra_instruction,
                     outline_id=state.outline_id,
                 )
                 case_data_list = _validate_and_clean_cases(case_data_list)
+                case_data_list = self._enforce_output_contract(
+                    case_data_list,
+                    state.effective_rule_config,
+                    None if attempt > 0 else target_count,
+                    generation_limit,
+                    state,
+                    scene_index,
+                )
+                if attempt > 0:
+                    case_data_list = _deduplicate_cases(kept_cases + case_data_list)
+                    if plan and plan.max_count is not None:
+                        case_data_list = case_data_list[:plan.max_count]
                 # 归一化 scene_index 和 match_status
                 for case in case_data_list:
                     idx = case.get("scene_index", scene_index)
@@ -171,7 +243,7 @@ class GeneratorAgent(BaseAgent):
                 )
                 if not state.config.continue_on_scene_error:
                     raise
-                return scene_index, []
+                return scene_index, state.cases.get(scene_index, [])
 
         results: Dict[int, List[dict]] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
@@ -179,5 +251,55 @@ class GeneratorAgent(BaseAgent):
             for future in concurrent.futures.as_completed(futures):
                 scene_index, case_list = future.result()
                 results[scene_index] = case_list
+                state.cases[scene_index] = case_list
+                state.processed_scene_indices.add(scene_index)
+                if self.on_scene_completed:
+                    try:
+                        self.on_scene_completed(state)
+                    except Exception as e:
+                        logger.warning(
+                            f"[GENERATOR] outline_id={state.outline_id}, "
+                            f"failed to persist scene progress: {e}"
+                        )
 
         return results
+
+    def _enforce_output_contract(
+        self,
+        cases: List[dict],
+        rule: Dict,
+        target_count: Optional[int],
+        max_count: Optional[int],
+        state: TestCaseGenerationState,
+        scene_index: int,
+    ) -> List[dict]:
+        output = rule.get("output", {})
+        required = output.get("required_fields", [])
+        max_steps = output.get("max_steps", 5)
+        allowed = set(output.get("allowed_priorities", []))
+        priority_aliases = {"高": "high", "中": "medium", "低": "low"}
+        accepted: List[dict] = []
+        filtered = 0
+        for case in cases:
+            if any(field not in case for field in required):
+                filtered += 1
+                continue
+            case["steps"] = (case.get("steps") or [])[:max_steps]
+            if allowed and priority_aliases.get(str(case.get("priority")), str(case.get("priority")).lower()) not in allowed:
+                filtered += 1
+                continue
+            accepted.append(case)
+        if max_count is not None and len(accepted) > max_count:
+            filtered += len(accepted) - max_count
+            accepted = accepted[:max_count]
+        diagnostics = state.count_diagnostics
+        diagnostics["filtered_total"] = diagnostics.get("filtered_total", 0) + filtered
+        if target_count is not None and len(accepted) < target_count:
+            diagnostics.setdefault("missing_items", []).append({
+                "scene_index": scene_index,
+                "type": "exact_count",
+                "target": target_count,
+                "actual": len(accepted),
+            })
+        diagnostics["actual_total"] = diagnostics.get("actual_total", 0) + len(accepted)
+        return accepted

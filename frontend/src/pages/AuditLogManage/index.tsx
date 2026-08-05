@@ -60,7 +60,7 @@ export default function AuditLogManage() {
 
   useEffect(() => {
     fetchLogs(pagination.current, pagination.pageSize);
-  }, [fetchLogs, pagination.current, pagination.pageSize]);
+  }, [fetchLogs, pagination]);
 
   const handleSearch = () => {
     setPagination({ ...pagination, current: 1 });

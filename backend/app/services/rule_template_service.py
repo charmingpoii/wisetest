@@ -1,5 +1,78 @@
 import re
-from typing import Tuple, List
+from typing import List, Optional, Tuple
+
+from sqlalchemy import or_
+from sqlalchemy.orm import Query, Session
+
+from app.core.dependencies import get_user_permissions
+from app.db.models import TestCaseRuleTemplate, User
+
+
+VALID_RULE_VISIBILITIES = {"private", "public", "system"}
+
+
+def can_manage_system_templates(db: Session, current_user: User) -> bool:
+    if current_user.is_superuser:
+        return True
+    permissions = get_user_permissions(db, current_user.id)
+    return any(permission.code == "rule_template:manage_system" for permission in permissions)
+
+
+def apply_rule_visibility_scope(query: Query, current_user: User, scope: str = "all") -> Query:
+    if scope == "system":
+        return query.filter(TestCaseRuleTemplate.visibility == "system")
+    if scope == "personal":
+        return query.filter(TestCaseRuleTemplate.created_by == current_user.id)
+    if scope == "public":
+        return query.filter(TestCaseRuleTemplate.visibility.in_(["public", "system"]))
+    if current_user.is_superuser:
+        return query
+    return query.filter(
+        or_(
+            TestCaseRuleTemplate.visibility.in_(["public", "system"]),
+            TestCaseRuleTemplate.created_by == current_user.id,
+        )
+    )
+
+
+def can_access_rule_template(template: TestCaseRuleTemplate, current_user: User) -> bool:
+    if template.visibility in {"public", "system"}:
+        return True
+    return template.visibility == "private" and (
+        current_user.is_superuser or template.created_by == current_user.id
+    )
+
+
+def can_maintain_rule_template(
+    db: Session,
+    template: TestCaseRuleTemplate,
+    current_user: User,
+) -> bool:
+    if template.is_builtin:
+        return False
+    if template.visibility == "system":
+        return can_manage_system_templates(db, current_user)
+    return current_user.is_superuser or template.created_by == current_user.id
+
+
+def validate_rule_template_id(
+    db: Session,
+    current_user: User,
+    template_id: Optional[int],
+    *,
+    purpose: Optional[str] = None,
+) -> Optional[int]:
+    if template_id is None:
+        return None
+    template = db.query(TestCaseRuleTemplate).filter(
+        TestCaseRuleTemplate.id == template_id,
+        TestCaseRuleTemplate.is_active == True,
+    ).first()
+    if not template or (purpose and template.purpose not in {purpose, "both"}):
+        raise ValueError("规则模板不存在、已停用或不适用于当前用途")
+    if not can_access_rule_template(template, current_user):
+        raise ValueError("无权使用所选规则模板")
+    return template.id
 
 # 禁止包含破坏 JSON 输出格式的指令
 FORBIDDEN_PATTERNS = [

@@ -1,22 +1,29 @@
-import os
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, BackgroundTasks, Form, Request
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, Form, Request
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.core.config import settings
-from app.core.dependencies import get_current_user, check_permission
-from app.db.models import User, Category
+from app.core.dependencies import check_permission
+from app.db.models import User, Category, DocumentChunk
 from app.services.document_service import (
     save_upload_file, create_document_record, list_documents,
     get_document_by_id, delete_document, update_document_status,
     create_category, update_category, delete_category, list_categories, build_category_tree
 )
-from app.services.preview_service import build_preview
+from app.services.preview_service import (
+    PREVIEW_ARTIFACT_TOKEN_PURPOSE,
+    build_preview,
+    create_preview_token,
+    validate_preview_token,
+)
 from app.services.rag_service import rag_service
-from app.services.wiki_service import generate_wiki_task
 from app.services.audit_service import log_audit
-from app.schemas.document import DocumentOut, CategoryCreate, CategoryBase, DocumentCategoryUpdate, PreviewOut
+from app.services.job_service import enqueue_job
+from app.schemas.document import (
+    DocumentOut, CategoryCreate, CategoryBase, DocumentCategoryUpdate, PreviewOut,
+    PreviewSessionOut, DocumentChunkOut, DocumentChunkContext,
+)
 
 router = APIRouter(prefix="/documents", tags=["文档管理"])
 
@@ -38,7 +45,6 @@ def get_documents(
 @router.post("/upload")
 async def upload_document(
     request: Request,
-    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     category_id: Optional[int] = Form(None),
     db: Session = Depends(get_db),
@@ -58,19 +64,24 @@ async def upload_document(
         file_size=file_size,
         uploaded_by=current_user.id,
         category_id=category_id,
+        mime_type=file.content_type,
+        storage_backend=settings.STORAGE_BACKEND,
+        storage_key=filename,
     )
+    if settings.STORAGE_BACKEND.lower() in {"s3", "minio"}:
+        from app.services.storage_service import get_storage
+        get_storage(settings.STORAGE_BACKEND).put_file(filename, file_path, file.content_type)
     doc = create_document_record(db, doc_in)
 
-    # Get category name for indexing
-    category_name = doc.category.name if doc.category else None
-
-    # Process in background: indexing + wiki generation
-    background_tasks.add_task(
-        process_document_task, db, doc.id, file_path, file_type, file.filename, category_name
+    enqueue_job(
+        db, "document.index", {"document_id": doc.id},
+        created_by=current_user.id, dedupe_key=f"document.index:{doc.id}",
     )
-    background_tasks.add_task(
-        generate_wiki_task, doc.id
-    )
+    if file_type not in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp3", ".wav", ".m4a", ".mp4", ".webm", ".mov"}:
+        enqueue_job(
+            db, "document.wiki", {"document_id": doc.id},
+            created_by=current_user.id, dedupe_key=f"document.wiki:{doc.id}",
+        )
 
     log_audit(
         db, current_user, "create", "document",
@@ -112,25 +123,12 @@ def update_document_category(
         request=request,
     )
 
-    # Re-index with new category
-    if os.path.exists(doc.file_path):
-        category_name = doc.category.name if doc.category else None
-        update_document_status(db, doc_id, "processing")
-        from app.db.session import SessionLocal
-        new_db = SessionLocal()
-        try:
-            rag_service.process_and_index_document(
-                file_path=doc.file_path,
-                file_type=doc.file_type,
-                document_id=doc.id,
-                document_name=doc.original_name,
-                category_name=category_name,
-            )
-            update_document_status(new_db, doc_id, "completed")
-        except Exception as e:
-            update_document_status(new_db, doc_id, "failed", error_message=str(e)[:1000])
-        finally:
-            new_db.close()
+    # Re-index asynchronously so moving a large document never blocks the request.
+    update_document_status(db, doc_id, "pending")
+    enqueue_job(
+        db, "document.index", {"document_id": doc.id},
+        created_by=current_user.id, dedupe_key=f"document.index:{doc.id}",
+    )
     return {"code": 200, "message": "分类更新成功"}
 
 
@@ -162,20 +160,24 @@ def delete_document_api(
 @router.post("/{doc_id}/reindex")
 def reindex_document(
     doc_id: int,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     _: User = Depends(check_permission("document:update"))
 ):
     doc = get_document_by_id(db, doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="文档不存在")
-    if not os.path.exists(doc.file_path):
-        raise HTTPException(status_code=400, detail="源文件不存在，无法重新索引")
+    if (doc.storage_backend or "local") == "local":
+        from app.services.storage_service import document_storage_key, get_storage
+        try:
+            if not get_storage("local").path(document_storage_key(doc)).exists():
+                raise HTTPException(status_code=400, detail="Source file is unavailable")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Source file is unavailable")
 
-    category_name = doc.category.name if doc.category else None
-    update_document_status(db, doc_id, "processing")
-    background_tasks.add_task(
-        process_document_task, db, doc.id, doc.file_path, doc.file_type, doc.original_name, category_name
+    update_document_status(db, doc_id, "pending")
+    enqueue_job(
+        db, "document.index", {"document_id": doc.id},
+        dedupe_key=f"document.index:{doc.id}",
     )
     return {"code": 200, "message": "已开始重新索引"}
 
@@ -203,37 +205,117 @@ def get_document_preview(
     if not doc:
         raise HTTPException(status_code=404, detail="文档不存在")
 
-    preview = build_preview(doc)
+    if doc.file_type.lower() in {".doc", ".xls"} and doc.preview_status != "completed":
+        from app.services.preview_conversion_service import enqueue_preview_conversion
+        enqueue_preview_conversion(db, doc)
+    from app.services.storage_service import materialize_document
+    with materialize_document(doc) as local_path:
+        preview = build_preview(doc, local_path)
     return {"code": 200, "data": PreviewOut.model_validate(preview).model_dump()}
+
+
+@router.post("/{doc_id}/preview/convert")
+def request_document_preview_conversion(
+    doc_id: int,
+    force: bool = False,
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("document:view")),
+):
+    doc = get_document_by_id(db, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    from app.services.preview_conversion_service import enqueue_preview_conversion
+    try:
+        enqueue_preview_conversion(db, doc, force=force)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"code": 200, "data": {"status": doc.preview_status}}
+
+
+@router.post("/{doc_id}/preview-session")
+def create_document_preview_session(
+    doc_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("document:view")),
+):
+    if not settings.FEATURE_PREVIEW_V2:
+        raise HTTPException(status_code=404, detail="Preview V2 is disabled")
+    doc = get_document_by_id(db, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    token, expires_at = create_preview_token(doc_id, current_user.id)
+    data = PreviewSessionOut(
+        token=token,
+        expires_at=expires_at,
+        file_url=f"/api/documents/{doc_id}/preview/file?token={token}",
+    )
+    return {"code": 200, "data": data.model_dump()}
+
+
+@router.post("/{doc_id}/preview/artifact-session")
+def create_document_preview_artifact_session(
+    doc_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("document:view")),
+):
+    doc = get_document_by_id(db, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if doc.preview_status != "completed" or not doc.preview_storage_key:
+        raise HTTPException(status_code=409, detail="Preview artifact is not ready")
+    token, expires_at = create_preview_token(
+        doc_id,
+        current_user.id,
+        purpose=PREVIEW_ARTIFACT_TOKEN_PURPOSE,
+    )
+    data = PreviewSessionOut(
+        token=token,
+        expires_at=expires_at,
+        file_url=f"/api/documents/{doc_id}/preview/artifact?token={token}",
+    )
+    return {"code": 200, "data": data.model_dump()}
 
 
 @router.get("/{doc_id}/preview/file")
 def get_document_preview_file(
     doc_id: int,
+    token: str = Query(...),
     db: Session = Depends(get_db),
-    _: User = Depends(check_permission("document:view"))
+    current_user: User = Depends(check_permission("document:view"))
 ):
     """直接返回文档原始文件流，用于 PDF iframe 预览或下载。"""
-    from fastapi.responses import FileResponse
+    from fastapi.responses import FileResponse, StreamingResponse
 
     doc = get_document_by_id(db, doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="文档不存在")
 
-    file_path = doc.file_path
-    if not file_path or not os.path.isabs(file_path):
-        file_path = os.path.join(settings.UPLOAD_DIR, os.path.basename(doc.file_path or ""))
+    if not validate_preview_token(token, doc_id, current_user.id):
+        raise HTTPException(status_code=403, detail="Preview token is invalid or expired")
 
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="源文件不存在或已丢失")
+    media_type = doc.mime_type or "application/octet-stream"
+    from app.services.storage_service import LocalStorage, document_storage_key, get_storage
+    storage = get_storage(doc.storage_backend)
+    key = document_storage_key(doc)
+    if not isinstance(storage, LocalStorage):
+        try:
+            stored = storage.open(key)
+        except Exception:
+            raise HTTPException(status_code=404, detail="Source file is unavailable")
+        from urllib.parse import quote
+        headers = {"Content-Disposition": f"inline; filename*=UTF-8''{quote(doc.original_name)}"}
+        return StreamingResponse(
+            stored.body,
+            media_type=stored.content_type or media_type,
+            headers=headers,
+        )
 
-    media_type = "application/octet-stream"
-    if doc.file_type == ".pdf":
-        media_type = "application/pdf"
-    elif doc.file_type == ".docx":
-        media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    elif doc.file_type == ".xlsx":
-        media_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    try:
+        file_path = storage.path(key)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=404, detail="Source file is unavailable")
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Source file is unavailable")
 
     return FileResponse(
         path=file_path,
@@ -241,6 +323,95 @@ def get_document_preview_file(
         media_type=media_type,
         content_disposition_type="inline",
     )
+
+
+@router.get("/{doc_id}/preview/artifact")
+def get_document_preview_artifact(
+    doc_id: int,
+    token: str = Query(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("document:view")),
+):
+    from fastapi.responses import FileResponse, StreamingResponse
+    from app.services.preview_conversion_service import get_preview_artifact
+    from app.services.storage_service import LocalStorage
+
+    doc = get_document_by_id(db, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if not validate_preview_token(
+        token,
+        doc_id,
+        current_user.id,
+        purpose=PREVIEW_ARTIFACT_TOKEN_PURPOSE,
+    ):
+        raise HTTPException(status_code=403, detail="Preview artifact token is invalid or expired")
+    try:
+        storage, key = get_preview_artifact(doc)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Preview artifact is unavailable")
+    if isinstance(storage, LocalStorage):
+        path = storage.path(key)
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="Preview artifact is unavailable")
+        return FileResponse(path=path, media_type="application/pdf", content_disposition_type="inline")
+    stored = storage.open(key)
+    return StreamingResponse(stored.body, media_type=stored.content_type or "application/pdf")
+
+
+@router.get("/{doc_id}/chunks")
+def get_document_chunks(
+    doc_id: int,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    q: Optional[str] = None,
+    page_number: Optional[int] = Query(None, ge=1),
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("document:view")),
+):
+    if not get_document_by_id(db, doc_id):
+        raise HTTPException(status_code=404, detail="Document not found")
+    query = db.query(DocumentChunk).filter(DocumentChunk.document_id == doc_id)
+    if q:
+        query = query.filter(DocumentChunk.content.ilike(f"%{q}%"))
+    if page_number is not None:
+        query = query.filter(DocumentChunk.page_number == page_number)
+    total = query.count()
+    items = query.order_by(DocumentChunk.ordinal).offset(skip).limit(limit).all()
+    return {
+        "code": 200,
+        "data": {
+            "total": total,
+            "items": [DocumentChunkOut.model_validate(item).model_dump() for item in items],
+        },
+    }
+
+
+@router.get("/{doc_id}/chunks/{chunk_key}/context")
+def get_document_chunk_context(
+    doc_id: int,
+    chunk_key: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("document:view")),
+):
+    current = db.query(DocumentChunk).filter(
+        DocumentChunk.document_id == doc_id,
+        DocumentChunk.chunk_key == chunk_key,
+    ).first()
+    if not current:
+        raise HTTPException(status_code=404, detail="Chunk not found")
+    previous = db.query(DocumentChunk).filter(
+        DocumentChunk.document_id == doc_id,
+        DocumentChunk.ordinal == current.ordinal - 1,
+    ).first()
+    next_chunk = db.query(DocumentChunk).filter(
+        DocumentChunk.document_id == doc_id,
+        DocumentChunk.ordinal == current.ordinal + 1,
+    ).first()
+    current.hit_count += 1
+    db.commit()
+    payload = DocumentChunkContext(previous=previous, current=current, next=next_chunk)
+    return {"code": 200, "data": payload.model_dump()}
 
 
 @router.get("/{doc_id}/wiki")
@@ -284,7 +455,6 @@ def get_document_wiki(
 def convert_document_to_wiki(
     request: Request,
     doc_id: int,
-    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(check_permission("document:update"))
 ):
@@ -292,10 +462,18 @@ def convert_document_to_wiki(
     doc = get_document_by_id(db, doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="文档不存在")
-    if not os.path.exists(doc.file_path):
-        raise HTTPException(status_code=400, detail="源文件不存在或已丢失")
+    if (doc.storage_backend or "local") == "local":
+        from app.services.storage_service import document_storage_key, get_storage
+        try:
+            if not get_storage("local").path(document_storage_key(doc)).exists():
+                raise HTTPException(status_code=400, detail="Source file is unavailable")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Source file is unavailable")
 
-    background_tasks.add_task(generate_wiki_task, doc_id)
+    enqueue_job(
+        db, "document.wiki", {"document_id": doc_id},
+        dedupe_key=f"document.wiki:{doc_id}",
+    )
 
     log_audit(
         db, current_user, "update", "document",
@@ -401,26 +579,3 @@ def delete_category_api(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     raise HTTPException(status_code=404, detail="分类不存在")
-
-
-def process_document_task(db_session_factory, doc_id: int, file_path: str, file_type: str, original_name: str, category_name: Optional[str] = None):
-    """Background task to parse and index document."""
-    import traceback
-    from app.db.session import SessionLocal
-    db = SessionLocal()
-    try:
-        update_document_status(db, doc_id, "processing")
-        chunk_count = rag_service.process_and_index_document(
-            file_path=file_path,
-            file_type=file_type,
-            document_id=doc_id,
-            document_name=original_name,
-            category_name=category_name,
-        )
-        update_document_status(db, doc_id, "completed", chunk_count=chunk_count)
-    except Exception as e:
-        error_detail = f"{type(e).__name__}: {e}\n{traceback.format_exc()}"
-        print(f"[DOCUMENT_TASK] Failed to process doc {doc_id}: {error_detail}")
-        update_document_status(db, doc_id, "failed", error_message=str(e)[:1000])
-    finally:
-        db.close()

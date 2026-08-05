@@ -22,6 +22,7 @@ class ParserAgent(BaseAgent):
             state.file_path,
             state.file_type,
             supplement_text=state.supplement,
+            outline_id=state.outline_id,
         )
 
         # 统一转换为 dict，方便后续 Agent 使用

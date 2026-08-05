@@ -2,7 +2,7 @@ FROM node:20-alpine as builder
 
 WORKDIR /app
 COPY package*.json ./
-RUN npm install --registry=https://registry.npmmirror.com
+RUN npm ci --registry=https://registry.npmmirror.com
 
 COPY . .
 RUN npm run build

@@ -1,4 +1,4 @@
-import { Layout, Dropdown, Space, Badge, Avatar, Button, theme } from 'antd';
+import { Layout, Dropdown, Space, Badge, Avatar, Button, Tooltip } from 'antd';
 import {
   LogoutOutlined,
   UserOutlined,
@@ -15,14 +15,18 @@ interface HeaderProps {
   collapsed: boolean;
   onCollapse: (collapsed: boolean) => void;
   isMobile?: boolean;
+  onRequestLogout?: () => void;
 }
 
-export default function Header({ collapsed, onCollapse, isMobile }: HeaderProps) {
+export default function Header({ collapsed, onCollapse, isMobile, onRequestLogout }: HeaderProps) {
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
-  const { token } = theme.useToken();
 
   const handleLogout = () => {
+    if (onRequestLogout) {
+      onRequestLogout();
+      return;
+    }
     logout();
     navigate('/login');
   };
@@ -52,43 +56,37 @@ export default function Header({ collapsed, onCollapse, isMobile }: HeaderProps)
 
   return (
     <AntHeader
-      style={{
-        padding: '0 24px',
-        background: token.colorBgContainer,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        boxShadow: '0 1px 4px rgba(0,0,0,0.06)',
-        zIndex: 1,
-      }}
+      className="app-header"
     >
-      <Button
-        type="text"
-        icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-        onClick={() => onCollapse(!collapsed)}
-        style={{
-          width: 32,
-          height: 32,
-          fontSize: 16,
-          color: token.colorText,
-        }}
-      />
+      <Tooltip title={collapsed ? '展开导航' : '收起导航'}>
+        <Button
+          type="text"
+          aria-label={collapsed ? '展开导航' : '收起导航'}
+          icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+          onClick={() => onCollapse(!collapsed)}
+          className="app-header-icon-button"
+        />
+      </Tooltip>
 
-      <Space size={20}>
-        <Badge dot>
-          <BellOutlined style={{ fontSize: 18, cursor: 'pointer', color: token.colorTextSecondary }} />
-        </Badge>
+      <Space size={12}>
+        <Tooltip title="通知">
+          <Button type="text" aria-label="通知" className="app-header-icon-button">
+            <Badge dot offset={[1, -1]}>
+              <BellOutlined />
+            </Badge>
+          </Button>
+        </Tooltip>
         <Dropdown menu={{ items }} placement="bottomRight">
-          <Space style={{ cursor: 'pointer' }}>
+          <button type="button" className="app-account-trigger">
             <Avatar
               size="small"
               icon={<UserOutlined />}
-              style={{ backgroundColor: token.colorPrimary }}
+              className="app-account-avatar"
             />
             {!isMobile && (
-              <span style={{ color: token.colorText }}>{user?.full_name || user?.username}</span>
+              <span>{user?.full_name || user?.username}</span>
             )}
-          </Space>
+          </button>
         </Dropdown>
       </Space>
     </AntHeader>

@@ -6,6 +6,7 @@ from app.services.llm_usage_service import (
     estimate_cost,
     get_outline_usage_summary,
     record_llm_usage,
+    unwrap_structured_response,
 )
 from app.services.testcase_service import (
     _format_parse_error,
@@ -36,6 +37,14 @@ class FakeResponse:
 class FakeResponseNoUsage:
     response_metadata = {}
     usage = None
+
+
+class FakeUsageMetadataResponse:
+    usage_metadata = {
+        "input_tokens": 60,
+        "output_tokens": 40,
+        "total_tokens": 100,
+    }
 
 
 def test_format_parse_error_truncated_array():
@@ -128,6 +137,26 @@ def test_record_llm_usage_no_usage_data(db_session: Session):
     )
     assert usage is not None
     assert usage.total_tokens == 0
+
+
+def test_record_llm_usage_supports_langchain_usage_metadata(db_session: Session):
+    usage = record_llm_usage(
+        db_session,
+        outline_id=1,
+        scene_index=None,
+        request_type="planner.structured_json",
+        response=FakeUsageMetadataResponse(),
+    )
+    assert usage.total_tokens == 100
+    assert usage.cost_usd > 0
+
+
+def test_unwrap_structured_response_uses_raw_provider_message():
+    parsed = object()
+    raw = FakeResponse()
+    extracted, usage_response = unwrap_structured_response({"parsed": parsed, "raw": raw})
+    assert extracted is parsed
+    assert usage_response is raw
 
 
 def test_get_outline_usage_summary(db_session: Session):

@@ -1,4 +1,108 @@
+import type { AxiosProgressEvent } from 'axios';
 import request from './request';
+
+export type AgentName =
+  | 'parser'
+  | 'planner'
+  | 'retriever'
+  | 'generator'
+  | 'reviewer'
+  | 'formatter'
+  | 'orchestrator';
+
+export interface AgentLog {
+  timestamp?: string;
+  agent: AgentName | string;
+  scene_index?: number | null;
+  event: string;
+  message?: string;
+  meta?: Record<string, unknown> | null;
+}
+
+export interface ConditionFact {
+  predicate: string;
+  matched: boolean;
+  matched_by: string;
+  evidence: string;
+}
+
+export interface PlanConstraint {
+  item_type: 'coverage' | 'methodology' | 'skill' | string;
+  item_id: string;
+  required: boolean;
+  priority: number;
+  source_type: 'rule' | 'skill' | string;
+  source_id?: string | null;
+  apply_when: string;
+  params?: Record<string, unknown>;
+  matched: boolean;
+  matched_by: string;
+  evidence: string;
+}
+
+export interface ScenePlanSummary {
+  scene_index: number;
+  base_count?: number | null;
+  target_count?: number | null;
+  max_count?: number | null;
+  constraints?: PlanConstraint[];
+  condition_facts?: ConditionFact[];
+  retrieval_plan?: {
+    enabled: boolean;
+    top_k?: number | null;
+    query_terms?: string[];
+  };
+  diagnostics?: string[];
+}
+
+export interface CoverageCheck {
+  item_type: string;
+  item_id: string;
+  covered: boolean;
+  evidence_case_indices?: number[];
+  reason?: string | null;
+}
+
+export interface ReviewSummary {
+  scene_index: number;
+  passed: boolean;
+  methodology_checks?: CoverageCheck[];
+  coverage_checks?: CoverageCheck[];
+  skill_checks?: CoverageCheck[];
+  missing_required_items?: string[];
+  replace_case_indices?: number[];
+  additional_count?: number;
+  suggestions?: string | null;
+}
+
+export interface GenerationRun {
+  run_id: number;
+  outline_id: number;
+  status: string;
+  current_agent?: AgentName | null;
+  progress?: {
+    total_scenes?: number;
+    processed_scenes?: number;
+    review_round?: number;
+  };
+  generated_count?: number;
+  logs?: AgentLog[];
+  plan_summary?: Record<string, ScenePlanSummary> | null;
+  review_summary?: Record<string, ReviewSummary> | null;
+  error_message?: string | null;
+  effective_config?: Record<string, unknown> | null;
+  scene_skill_snapshots?: Record<string, unknown> | null;
+  count_diagnostics?: Record<string, unknown> | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export type SkillBindingScope = 'global' | 'auto' | 'manual';
+export interface SkillBinding {
+  skill_id: number;
+  scope: SkillBindingScope;
+  scene_indices: number[];
+}
 
 export const createOutlineAgentic = (
   data: {
@@ -8,6 +112,7 @@ export const createOutlineAgentic = (
     categoryIds?: number[];
     ruleTemplateId?: number | null;
     skillIds?: number[];
+    skillBindings?: SkillBinding[];
   },
   onProgress?: (percent: number) => void
 ) => {
@@ -24,8 +129,9 @@ export const createOutlineAgentic = (
   if (data.skillIds && data.skillIds.length > 0) {
     formData.append('skill_ids', JSON.stringify(data.skillIds));
   }
+  if (data.skillBindings) formData.append('skill_bindings', JSON.stringify(data.skillBindings));
   return request.post('/testcases/outlines/create-agentic', formData, {
-    onUploadProgress: (e: any) => {
+    onUploadProgress: (e: AxiosProgressEvent) => {
       if (e.total && onProgress) {
         onProgress(Math.round((e.loaded * 100) / e.total));
       }
@@ -38,6 +144,8 @@ export const startAgenticGeneration = (
   params?: {
     ruleTemplateId?: number | null;
     skillIds?: number[];
+    skillBindings?: SkillBinding[];
+    countOverride?: { mode: 'adaptive' | 'one_per_scene' | 'fixed_per_scene' | 'fixed_total'; per_scene?: number | null; total?: number | null };
     maxReviewRounds?: number;
     enablePlanner?: boolean;
     enableReviewer?: boolean;
@@ -50,6 +158,8 @@ export const startAgenticGeneration = (
   if (params?.skillIds && params.skillIds.length > 0) {
     formData.append('skill_ids', JSON.stringify(params.skillIds));
   }
+  if (params?.skillBindings) formData.append('skill_bindings', JSON.stringify(params.skillBindings));
+  if (params?.countOverride) formData.append('count_override', JSON.stringify(params.countOverride));
   if (params?.maxReviewRounds != null) {
     formData.append('max_review_rounds', String(params.maxReviewRounds));
   }
@@ -63,7 +173,10 @@ export const startAgenticGeneration = (
 };
 
 export const getGenerationRun = (runId: number) =>
-  request.get(`/testcases/generation-runs/${runId}`);
+  request.get<GenerationRun>(`/testcases/generation-runs/${runId}`);
+
+export const cancelGenerationRun = (runId: number) =>
+  request.post(`/testcases/generation-runs/${runId}/cancel`);
 
 export const createOutline = (
   data: {
@@ -90,7 +203,7 @@ export const createOutline = (
     formData.append('skill_ids', JSON.stringify(data.skillIds));
   }
   return request.post('/testcases/outlines/create', formData, {
-    onUploadProgress: (e: any) => {
+    onUploadProgress: (e: AxiosProgressEvent) => {
       if (e.total && onProgress) {
         onProgress(Math.round((e.loaded * 100) / e.total));
       }
@@ -100,12 +213,10 @@ export const createOutline = (
 
 // 保留旧接口以兼容已有代码
 export const uploadOutline = (file: File, onProgress?: (percent: number) => void) => {
-  console.log('[UPLOAD] file:', file, 'type:', typeof file, 'instanceof File:', file instanceof File, 'size:', file.size, 'name:', file.name);
   const formData = new FormData();
   formData.append('file', file);
-  console.log('[UPLOAD] FormData entries:', Array.from((formData as any).entries()).map(([k, v]: any) => ({ key: k, type: typeof v, size: v.size, name: v.name })));
   return request.post('/testcases/outlines/upload', formData, {
-    onUploadProgress: (e: any) => {
+    onUploadProgress: (e: AxiosProgressEvent) => {
       if (e.total && onProgress) {
         onProgress(Math.round((e.loaded * 100) / e.total));
       }

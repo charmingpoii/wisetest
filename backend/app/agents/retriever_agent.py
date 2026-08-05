@@ -30,37 +30,41 @@ class RetrieverAgent(BaseAgent):
         # 使用独立 session，避免与主线程 session 冲突
         db = SessionLocal()
         try:
-            cache: Dict[str, Optional[str]] = {}
+            cache: Dict[tuple[str, int], Optional[str]] = {}
             for i, scene_info in enumerate(state.scenes):
                 scene_text = scene_info.get("scene", "") if isinstance(scene_info, dict) else str(scene_info)
                 requirement = scene_info.get("requirement", "") if isinstance(scene_info, dict) else ""
-                query = f"{scene_text} {requirement}".strip()[:500]
-
-                if query in cache:
-                    state.knowledge[i] = cache[query]
-                    continue
-
-                # 如果 Planner 认为该场景不需要检索，可跳过以节省成本
                 plan = state.plan.get(i)
-                if plan and not plan.need_retrieval:
-                    cache[query] = None
+                retrieval = plan.retrieval_plan if plan else None
+                if not retrieval or not retrieval.enabled:
                     state.knowledge[i] = None
+                    continue
+                terms = " ".join(retrieval.query_terms)
+                query = f"{scene_text} {requirement} {terms}".strip()[:500]
+
+                cache_key = (query, retrieval.top_k or 1)
+                if cache_key in cache:
+                    state.knowledge[i] = cache[cache_key]
                     continue
 
                 knowledge = _fetch_knowledge_context(
                     db,
                     state.category_ids,
                     query,
-                    top_k=8,
+                    top_k=retrieval.top_k or 1,
                 )
-                cache[query] = knowledge or None
+                cache[cache_key] = knowledge or None
                 state.knowledge[i] = knowledge or None
                 state.add_log(
                     self.name,
                     "scene_retrieved",
                     f"scene {i+1} retrieved {len(knowledge) if knowledge else 0} chars",
                     scene_index=i,
-                    meta={"knowledge_chars": len(knowledge) if knowledge else 0},
+                    meta={
+                        "knowledge_chars": len(knowledge) if knowledge else 0,
+                        "top_k": retrieval.top_k,
+                        "query_terms": retrieval.query_terms,
+                    },
                 )
         finally:
             db.close()

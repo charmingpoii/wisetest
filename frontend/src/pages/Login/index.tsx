@@ -31,10 +31,10 @@ export default function LoginPage() {
 
   return (
     <div className="login-bg">
-      <Card className="login-glass" style={{ width: 420 }}>
+      <Card className="login-glass" style={{ width: 'min(420px, 100%)' }}>
         <Space direction="vertical" align="center" style={{ width: '100%', marginBottom: 24 }}>
-          <BrandLogo size={40} color="#2563eb" />
-          <Title level={3} style={{ margin: '12px 0 0', color: '#1f2937' }}>
+          <BrandLogo size={42} color="#2563eb" showText={false} />
+          <Title level={3} style={{ margin: '12px 0 0', color: 'var(--huitest-text)' }}>
             智能测试平台
           </Title>
           <Text type="secondary">慧测中心 - 登录</Text>
@@ -59,10 +59,6 @@ export default function LoginPage() {
             </Button>
           </Form.Item>
         </Form>
-
-        <Text type="secondary" style={{ display: 'block', textAlign: 'center', fontSize: 12 }}>
-          默认账号: admin / 密码: admin123
-        </Text>
       </Card>
     </div>
   );

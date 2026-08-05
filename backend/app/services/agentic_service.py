@@ -1,8 +1,8 @@
 """Agentic orchestrator for test case generation."""
 
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.agents import (
@@ -15,7 +15,14 @@ from app.agents import (
     TestCaseGenerationState,
 )
 from app.core.logging import LOGGER as logger
-from app.db.models import TestCaseGenerationRun, TestCaseOutline
+from app.core.time import utc_now
+from app.db.models import TestCaseGenerationRun, TestCaseOutline, TestCaseRuleTemplate
+from app.services.testcase_execution_config import (
+    DEFAULT_RULE_CONFIG,
+    effective_scene_skills,
+    normalize_bindings,
+    normalize_rule_config,
+)
 from app.db.session import SessionLocal
 
 
@@ -27,6 +34,8 @@ def generate_test_cases_agentic(
     category_ids: Optional[List[int]] = None,
     rule_template_id: Optional[int] = None,
     skill_ids: Optional[List[int]] = None,
+    skill_bindings: Optional[List[Dict[str, Any]]] = None,
+    count_override: Optional[Dict[str, Any]] = None,
     experiment_id: Optional[str] = None,
     generation_version: Optional[str] = None,
     max_review_rounds: int = 2,
@@ -34,6 +43,7 @@ def generate_test_cases_agentic(
     continue_on_scene_error: bool = True,
     enable_planner: bool = True,
     enable_reviewer: bool = True,
+    cancel_check=None,
 ) -> TestCaseGenerationState:
     """Agentic 测试用例生成入口。
 
@@ -46,6 +56,8 @@ def generate_test_cases_agentic(
         category_ids=category_ids,
         rule_template_id=rule_template_id,
         skill_ids=skill_ids,
+        skill_bindings=skill_bindings,
+        count_override=count_override,
         experiment_id=experiment_id,
         generation_version=generation_version,
         max_review_rounds=max_review_rounds,
@@ -58,10 +70,25 @@ def generate_test_cases_agentic(
     state.add_log("orchestrator", "start", f"outline_id={outline_id}")
     _persist_run(state, db)
 
+    def cancelled() -> bool:
+        if not cancel_check or not cancel_check():
+            return False
+        if state.status != "cancelled":
+            state.status = "cancelled"
+            state.error_message = "Cancelled by user"
+            state.add_log("orchestrator", "cancelled", state.error_message)
+            _persist_run(state, db)
+        return True
+
     try:
+        if cancelled():
+            return state
         # 1. 解析大纲
         state = ParserAgent().run(state)
+        _resolve_execution_config(state, db)
         _update_run_progress(state, db)
+        if cancelled():
+            return state
 
         # 2. 策略规划
         if state.config.enable_planner:
@@ -71,25 +98,36 @@ def generate_test_cases_agentic(
             # 禁用 planner 时，给每个场景一个默认规划
             from app.agents.state import ScenePlan
             for i in range(len(state.scenes)):
-                state.plan[i] = ScenePlan(scene_index=i, target_count=None, need_retrieval=True)
+                state.plan[i] = ScenePlan(scene_index=i, target_count=None, need_retrieval=False)
         _update_run_progress(state, db)
+        if cancelled():
+            return state
 
         # 3. 知识检索
         state = RetrieverAgent().run(state)
         _update_run_progress(state, db)
+        if cancelled():
+            return state
 
         # 4. 生成 + 评审循环
-        generator = GeneratorAgent(db=db)
+        generator = GeneratorAgent(
+            db=db,
+            on_scene_completed=lambda current_state: _update_run_progress(current_state, db),
+        )
         reviewer = ReviewerAgent()
         for attempt in range(state.config.max_review_rounds + 1):
             state = generator.run(state, attempt=attempt)
             _update_run_progress(state, db)
+            if cancelled():
+                return state
 
             if not state.config.enable_reviewer:
                 break
 
             state = reviewer.run(state, attempt=attempt)
             _update_run_progress(state, db)
+            if cancelled():
+                return state
 
             if all(r.passed for r in state.reviews.values()):
                 state.add_log("orchestrator", "review_passed", f"attempt={attempt}")
@@ -98,8 +136,11 @@ def generate_test_cases_agentic(
             if attempt == state.config.max_review_rounds:
                 state.error_message = "部分场景未通过 Reviewer，保留最新结果继续导出"
                 state.add_log("orchestrator", "review_max_rounds", state.error_message)
+                state.status = "partial_failed"
 
         # 5. 格式化输出
+        if cancelled():
+            return state
         state = FormatterAgent(db=db).run(state)
         _persist_run(state, db)
 
@@ -120,6 +161,8 @@ def _build_state(
     category_ids: Optional[List[int]],
     rule_template_id: Optional[int],
     skill_ids: Optional[List[int]],
+    skill_bindings: Optional[List[Dict[str, Any]]],
+    count_override: Optional[Dict[str, Any]],
     experiment_id: Optional[str],
     generation_version: Optional[str],
     max_review_rounds: int,
@@ -147,7 +190,9 @@ def _build_state(
         supplement=outline.supplement or outline.content or None,
         category_ids=category_ids or outline.category_ids,
         rule_template_id=rule_template_id or outline.rule_template_id,
-        skill_ids=skill_ids or outline.skill_ids,
+        skill_ids=skill_ids if skill_ids is not None else outline.skill_ids,
+        skill_bindings=skill_bindings if skill_bindings is not None else (outline.skill_bindings or []),
+        count_override=count_override,
         experiment_id=experiment_id or outline.experiment_id,
         generation_version=generation_version or outline.generation_version,
         config={
@@ -161,8 +206,36 @@ def _build_state(
     )
 
 
+def _resolve_execution_config(state: TestCaseGenerationState, db: Session) -> None:
+    """Resolve immutable rule and per-scene skill snapshots after parsing."""
+    rule = None
+    if state.rule_template_id:
+        rule = db.query(TestCaseRuleTemplate).filter(TestCaseRuleTemplate.id == state.rule_template_id).first()
+    effective_rule = normalize_rule_config(rule.execution_config if rule else DEFAULT_RULE_CONFIG)
+    if state.count_override:
+        policy = dict(effective_rule["count_policy"])
+        policy.update(state.count_override)
+        effective_rule = normalize_rule_config({**effective_rule, "count_policy": policy})
+    bindings = normalize_bindings(
+        state.skill_bindings or None,
+        legacy_skill_ids=state.skill_ids,
+        scene_count=len(state.scenes),
+    )
+    scene_configs, skill_snapshots = effective_scene_skills(db, bindings, state.scenes)
+    state.skill_bindings = bindings
+    state.effective_rule_config = effective_rule
+    state.effective_scene_skills = scene_configs
+    state.skill_snapshots = skill_snapshots
+    state.add_log(
+        "orchestrator",
+        "config_resolved",
+        f"bindings={len(bindings)}, scenes={len(scene_configs)}",
+        meta={"rule_version": effective_rule["version"]},
+    )
+
+
 def _persist_run(state: TestCaseGenerationState, db: Session) -> None:
-    """将当前状态持久化到 test_case_generation_runs 表。"""
+    """将当前状态同步到运行记录和列表所读取的大纲记录。"""
     try:
         plan_summary = _safe_plan_summary(state.plan)
         review_summary = _safe_review_summary(state.reviews)
@@ -173,40 +246,65 @@ def _persist_run(state: TestCaseGenerationState, db: Session) -> None:
         review_summary = None
         agent_logs = []
 
+    total_scenes = len(state.scenes)
+    processed_scenes = _count_processed_scenes(state)
+    generated_count = _count_generated_cases(state)
+
     try:
         if state.run_id is None:
             run = TestCaseGenerationRun(
                 outline_id=state.outline_id,
                 status=state.status,
                 current_agent=_current_agent_from_status(state.status),
-                total_scenes=len(state.scenes),
-                processed_scenes=_count_processed_scenes(state),
+                total_scenes=total_scenes,
+                processed_scenes=processed_scenes,
                 review_round=_current_review_round(state),
-                generated_count=sum(len(cases) for cases in state.cases.values()),
+                generated_count=generated_count,
                 error_message=state.error_message,
                 agent_logs=agent_logs,
                 plan_summary=plan_summary,
                 review_summary=review_summary,
+                effective_config={"rule": state.effective_rule_config, "bindings": state.skill_bindings},
+                scene_skill_snapshots={str(k): v for k, v in state.effective_scene_skills.items()},
+                count_diagnostics=state.count_diagnostics,
             )
             db.add(run)
-            db.commit()
-            db.refresh(run)
+            db.flush()
             state.run_id = run.id
         else:
             run = db.query(TestCaseGenerationRun).filter(TestCaseGenerationRun.id == state.run_id).first()
             if run:
                 run.status = state.status
                 run.current_agent = _current_agent_from_status(state.status)
-                run.total_scenes = len(state.scenes)
-                run.processed_scenes = _count_processed_scenes(state)
+                run.total_scenes = total_scenes
+                run.processed_scenes = max(run.processed_scenes or 0, processed_scenes)
                 run.review_round = _current_review_round(state)
-                run.generated_count = sum(len(cases) for cases in state.cases.values())
+                run.generated_count = generated_count
                 run.error_message = state.error_message
                 run.agent_logs = agent_logs
                 run.plan_summary = plan_summary
                 run.review_summary = review_summary
-                run.updated_at = datetime.utcnow()
-                db.commit()
+                run.effective_config = {"rule": state.effective_rule_config, "bindings": state.skill_bindings}
+                run.scene_skill_snapshots = {str(k): v for k, v in state.effective_scene_skills.items()}
+                run.count_diagnostics = state.count_diagnostics
+                run.updated_at = utc_now()
+
+        outline = db.query(TestCaseOutline).filter(TestCaseOutline.id == state.outline_id).first()
+        previous_outline_processed = (outline.processed_scenes or 0) if outline else 0
+        outline_processed = max(previous_outline_processed, processed_scenes)
+        outline_values = {
+            "total_scenes": total_scenes,
+            "processed_scenes": outline_processed,
+            "generated_count": generated_count,
+        }
+        if state.scenes:
+            outline_values["scenes"] = state.scenes
+        db.execute(
+            update(TestCaseOutline)
+            .where(TestCaseOutline.id == state.outline_id)
+            .values(**outline_values)
+        )
+        db.commit()
     except Exception as e:
         db.rollback()
         logger.error(f"[PERSIST] outline_id={state.outline_id}, run_id={state.run_id}, status={state.status}, db commit failed: {e}")
@@ -260,22 +358,30 @@ def _current_agent_from_status(status: str) -> Optional[str]:
         "reviewing": "reviewer",
         "formatting": "formatter",
         "completed": None,
+        "cancelled": None,
         "failed": None,
+        "partial_failed": None,
     }
     return mapping.get(status)
 
 
 def _count_processed_scenes(state: TestCaseGenerationState) -> int:
     """统计已完成生成的场景数。"""
+    if state.processed_scene_indices:
+        return len(state.processed_scene_indices)
     return sum(1 for cases in state.cases.values() if cases)
+
+
+def _count_generated_cases(state: TestCaseGenerationState) -> int:
+    """Formatter 去重后以最终结果为准，生成中使用当前暂存结果。"""
+    if state.final_cases:
+        return len(state.final_cases)
+    return sum(len(cases) for cases in state.cases.values())
 
 
 def _current_review_round(state: TestCaseGenerationState) -> int:
     """从 review 报告中推断当前 review 轮次。"""
-    if not state.reviews:
-        return 0
-    # 简单按是否有 review 记录判断为至少 1 轮
-    return 1
+    return state.review_round
 
 
 def _trim_logs(logs: List[Any], max_entries: int = 500) -> List[Dict[str, Any]]:

@@ -1,3 +1,28 @@
+x-worker-environment: &worker-environment
+  APP_ENV: ${APP_ENV:-development}
+  AUTO_CREATE_DB: "false"
+  BACKGROUND_JOBS_INLINE: "false"
+  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/testknowledge
+  EMBEDDING_BASE_URL: http://host.docker.internal:11434/v1
+  CHROMA_PERSIST_DIR: ./data/chroma
+  ANONYMIZED_TELEMETRY: "false"
+  UPLOAD_DIR: ./uploads
+  TEST_CASE_RULES_PATH: /.ai/rules/ai_test_case_rules.md
+
+x-worker-common: &worker-common
+  image: cc-test-backend:latest
+  restart: always
+  depends_on:
+    backend:
+      condition: service_healthy
+  env_file:
+    - backend/.env
+  command: ["python", "-m", "app.worker"]
+  volumes:
+    - backend_data:/app/data
+    - backend_uploads:/app/uploads
+    - ./.ai:/.ai:ro
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -5,34 +30,57 @@ services:
     restart: always
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       POSTGRES_DB: testknowledge
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
       timeout: 5s
       retries: 5
 
+  volume-init:
+    image: cc-test-backend:latest
+    container_name: rag_volume_init
+    user: "0:0"
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - mkdir -p /app/uploads /app/data && chown -R 10001:10001 /app/uploads /app/data
+    volumes:
+      - backend_data:/app/data
+      - backend_uploads:/app/uploads
+
   backend:
-    build: ./backend
+    image: cc-test-backend:latest
+    build:
+      context: ./backend
+      args:
+        INSTALL_ML_RERANKER: ${INSTALL_ML_RERANKER:-false}
     container_name: rag_backend
     restart: always
     depends_on:
       postgres:
         condition: service_healthy
+      volume-init:
+        condition: service_completed_successfully
     env_file:
       - backend/.env
     environment:
+      APP_ENV: ${APP_ENV:-development}
+      AUTO_CREATE_DB: "false"
+      BACKGROUND_JOBS_INLINE: "false"
       # 覆盖 .env 中的 localhost 为容器内服务名
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/testknowledge
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/testknowledge
       # Embedding 指向宿主机 Ollama（LLM 通过 .env 配置，保持原样）
       EMBEDDING_BASE_URL: http://host.docker.internal:11434/v1
       # 容器内路径
       CHROMA_PERSIST_DIR: ./data/chroma
+      ANONYMIZED_TELEMETRY: "false"
       UPLOAD_DIR: ./uploads
       TEST_CASE_RULES_PATH: /.ai/rules/ai_test_case_rules.md
       # Docker 部署后的前端地址
@@ -40,17 +88,52 @@ services:
     volumes:
       - backend_data:/app/data
       - backend_uploads:/app/uploads
-      - ./backend:/app
-      - ./.ai:/.ai  # 挂载项目根目录的 AI 规则文件到容器内 /.ai
+      # Source bind mounts belong in docker-compose.dev.yml.
+      - ./.ai:/.ai:ro
     ports:
-      - "18000:8000"
+      - "127.0.0.1:18000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker-document-index:
+    <<: *worker-common
+    container_name: rag_worker_document_index
+    environment:
+      <<: *worker-environment
+      WORKER_TASK_TYPES: document.index,document.preview.convert,wiki_note.index,wiki_note.remove
+
+  worker-document-wiki:
+    <<: *worker-common
+    container_name: rag_worker_document_wiki
+    environment:
+      <<: *worker-environment
+      WORKER_TASK_TYPES: document.wiki
+
+  worker-testcases:
+    <<: *worker-common
+    container_name: rag_worker_testcases
+    environment:
+      <<: *worker-environment
+      WORKER_TASK_TYPES: testcase.generate,testcase.agentic
+      LLM_GENERATION_CONCURRENCY: ${TESTCASE_LLM_CONCURRENCY:-3}
+
+  worker-auto-test:
+    <<: *worker-common
+    container_name: rag_worker_auto_test
+    environment:
+      <<: *worker-environment
+      WORKER_TASK_TYPES: auto_test.generate_project
 
   frontend:
     build: ./frontend
     container_name: rag_frontend
     restart: always
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "8080:80"
 

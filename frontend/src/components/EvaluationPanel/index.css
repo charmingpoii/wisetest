@@ -1,0 +1,8 @@
+.evaluation-panel { display: grid; gap: 12px; }
+.evaluation-heading, .evaluation-vote-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.evaluation-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.evaluation-save { justify-self: end; }
+.evaluation-comments { border-top: 1px solid #edf0f3; }
+.evaluation-panel.is-compact { gap: 4px; padding-top: 8px; border-top: 1px solid #edf0f3; }
+.evaluation-panel.is-compact .evaluation-heading { font-size: 12px; }
+.evaluation-panel.is-compact .evaluation-vote-row { justify-content: flex-start; }

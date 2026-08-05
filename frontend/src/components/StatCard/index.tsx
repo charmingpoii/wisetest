@@ -1,6 +1,7 @@
 import { Card, Typography } from 'antd';
 import { RiseOutlined, FallOutlined } from '@ant-design/icons';
 import type { ReactNode } from 'react';
+import './index.css';
 
 const { Text } = Typography;
 
@@ -21,42 +22,24 @@ export default function StatCard({
 }: StatCardProps) {
   return (
     <Card
-      bodyStyle={{ padding: 20 }}
-      style={{
-        borderRadius: 12,
-        boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.04)',
-      }}
+      className="stat-card"
+      bodyStyle={{ padding: 18 }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+      <div className="stat-card-layout">
         <div
+          className="stat-card-icon"
           style={{
-            width: 48,
-            height: 48,
-            borderRadius: 12,
             background: `${color}15`,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
             color,
-            fontSize: 24,
-            flexShrink: 0,
           }}
         >
           {icon}
         </div>
-        <div style={{ minWidth: 0 }}>
-          <Text type="secondary" style={{ fontSize: 13 }}>
+        <div className="stat-card-copy">
+          <Text type="secondary" className="stat-card-label">
             {title}
           </Text>
-          <div
-            style={{
-              fontSize: 28,
-              fontWeight: 700,
-              lineHeight: 1.2,
-              color: '#1f2937',
-              marginTop: 4,
-            }}
-          >
+          <div className="stat-card-value">
             {value}
           </div>
           {trend !== undefined && (

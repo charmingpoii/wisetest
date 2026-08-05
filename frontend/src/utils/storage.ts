@@ -1,13 +1,13 @@
 export const storage = {
-  get: (key: string): any => {
+  get: <T = unknown>(key: string): T | null => {
     try {
       const item = localStorage.getItem(key);
-      return item ? JSON.parse(item) : null;
+      return item ? JSON.parse(item) as T : null;
     } catch {
       return null;
     }
   },
-  set: (key: string, value: any) => {
+  set: (key: string, value: unknown) => {
     localStorage.setItem(key, JSON.stringify(value));
   },
   remove: (key: string) => {

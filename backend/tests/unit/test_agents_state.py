@@ -30,10 +30,11 @@ def test_add_log():
 def test_model_dump_for_db_serializes_datetime():
     state = TestCaseGenerationState(outline_id=1)
     state.add_log("planner", "start")
-    state.plan[0] = ScenePlan(scene_index=0, target_count=3)
+    state.plan[0] = ScenePlan(scene_index=0, target_count=None, max_count=3)
     data = state.model_dump_for_db()
     assert isinstance(data["logs"][0]["timestamp"], str)
-    assert data["plan"]["0"]["target_count"] == 3
+    assert data["plan"]["0"]["target_count"] is None
+    assert data["plan"]["0"]["max_count"] == 3
 
 
 def test_generation_config_override():

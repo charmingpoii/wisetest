@@ -15,6 +15,7 @@ import {
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { PlayCircleOutlined } from '@ant-design/icons';
 import PageHeader from '@/components/PageHeader';
+import { confirmDiscardChanges, useUnsavedChanges } from '@/components/Workspace/context';
 import {
   createEvalDataset,
   getEvalDatasetQueries,
@@ -61,6 +62,9 @@ export default function RAGEval() {
   const [selectedRun, setSelectedRun] = useState<EvalRun | null>(null);
   const [form] = Form.useForm();
   const [runForm] = Form.useForm();
+  const [createFormDirty, setCreateFormDirty] = useState(false);
+  const [runFormDirty, setRunFormDirty] = useState(false);
+  useUnsavedChanges((createModalOpen && createFormDirty) || runFormDirty);
 
   const fetchDatasets = async () => {
     try {
@@ -96,6 +100,7 @@ export default function RAGEval() {
       });
       message.success('数据集创建成功');
       setCreateModalOpen(false);
+      setCreateFormDirty(false);
       form.resetFields();
       fetchDatasets();
     } catch (e: any) {
@@ -116,12 +121,26 @@ export default function RAGEval() {
       });
       message.success('评估完成');
       setSelectedRun(res);
+      setRunFormDirty(false);
       fetchRuns();
     } catch (e: any) {
       message.error('评估失败：' + (e.message || '未知错误'));
     } finally {
       setLoading(false);
     }
+  };
+
+  const openCreateModal = () => {
+    setCreateFormDirty(false);
+    form.resetFields();
+    setCreateModalOpen(true);
+  };
+
+  const requestCloseCreateModal = async () => {
+    if (createFormDirty && !(await confirmDiscardChanges('当前评测数据集内容将被清空。'))) return;
+    setCreateModalOpen(false);
+    setCreateFormDirty(false);
+    form.resetFields();
   };
 
   const chartData = useMemo(() => {
@@ -152,7 +171,7 @@ export default function RAGEval() {
           <Card
             title="评测数据集"
             extra={
-              <Button type="primary" onClick={() => setCreateModalOpen(true)}>
+              <Button type="primary" onClick={openCreateModal}>
                 新建数据集
               </Button>
             }
@@ -192,7 +211,7 @@ export default function RAGEval() {
         <Tabs.TabPane tab="运行评估" key="run">
           <Card title="选择策略并运行">
             {selectedDataset ? (
-              <Form form={runForm} layout="vertical" onFinish={handleRun} initialValues={{ strategies: ['dense'], k_values: [1, 3, 5, 10] }}>
+              <Form form={runForm} layout="vertical" onFinish={handleRun} onValuesChange={() => setRunFormDirty(true)} initialValues={{ strategies: ['dense'], k_values: [1, 3, 5, 10] }}>
                 <Text type="secondary" style={{ display: 'block', marginBottom: 16 }}>
                   当前数据集：<Tag>{selectedDataset.name}</Tag>（{selectedDataset.query_count} queries）
                 </Text>
@@ -282,10 +301,10 @@ export default function RAGEval() {
       <Modal
         title="新建评测数据集"
         open={createModalOpen}
-        onCancel={() => setCreateModalOpen(false)}
+        onCancel={requestCloseCreateModal}
         footer={null}
       >
-        <Form form={form} layout="vertical" onFinish={handleCreate}>
+        <Form form={form} layout="vertical" onFinish={handleCreate} onValuesChange={() => setCreateFormDirty(true)}>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}>
             <Input placeholder="例如：登录模块 RAG 评测" />
           </Form.Item>

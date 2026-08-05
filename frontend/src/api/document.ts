@@ -37,8 +37,43 @@ export const updateDocumentCategory = (id: number, categoryId: number | null) =>
 export const getDocumentPreview = (id: number) =>
   request.get(`/documents/${id}/preview`);
 
-export const getDocumentPreviewFile = (id: number): Promise<Blob> =>
-  request.get(`/documents/${id}/preview/file`, { responseType: 'blob' });
+export interface DocumentChunk {
+  chunk_key: string;
+  document_id: number;
+  ordinal: number;
+  page_number?: number;
+  source_start?: number;
+  source_end?: number;
+  content: string;
+  content_hash: string;
+  hit_count: number;
+  meta_info?: Record<string, any>;
+}
+
+export const createDocumentPreviewSession = (id: number) =>
+  request.post<{ token: string; expires_at: string; file_url: string }>(`/documents/${id}/preview-session`);
+
+export const getDocumentPreviewFile = (id: number, token: string): Promise<Blob> =>
+  request.get(`/documents/${id}/preview/file`, { params: { token }, responseType: 'blob' });
+
+export const requestDocumentPreviewConversion = (id: number, force = false) =>
+  request.post<{ status: string }>(`/documents/${id}/preview/convert`, undefined, { params: { force } });
+
+export const createDocumentPreviewArtifactSession = (id: number) =>
+  request.post<{ token: string; expires_at: string; file_url: string }>(`/documents/${id}/preview/artifact-session`);
+
+export const getDocumentPreviewArtifact = (id: number, token: string): Promise<Blob> =>
+  request.get(`/documents/${id}/preview/artifact`, { params: { token }, responseType: 'blob' });
+
+export const getDocumentChunks = (id: number, params?: {
+  skip?: number;
+  limit?: number;
+  q?: string;
+  page_number?: number;
+}) => request.get<{ total: number; items: DocumentChunk[] }>(`/documents/${id}/chunks`, { params });
+
+export const getDocumentChunkContext = (id: number, chunkKey: string) =>
+  request.get(`/documents/${id}/chunks/${encodeURIComponent(chunkKey)}/context`);
 
 export const getCategoryTree = () =>
   request.get('/documents/categories/tree');

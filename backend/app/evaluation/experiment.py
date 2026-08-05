@@ -3,10 +3,11 @@
 Provides utilities to generate stable experiment identifiers and version tags
 that can be attached to outlines, test cases, and evaluation runs.
 """
-import datetime
 import re
 import uuid
 from typing import Optional
+
+from app.core.time import utc_now
 
 
 EXPERIMENT_ID_PREFIX = "exp"
@@ -19,7 +20,7 @@ def generate_experiment_id(prefix: Optional[str] = None) -> str:
     Example: exp-20240709-a3f7
     """
     p = prefix or EXPERIMENT_ID_PREFIX
-    today = datetime.datetime.utcnow().strftime("%Y%m%d")
+    today = utc_now().strftime("%Y%m%d")
     short_uuid = uuid.uuid4().hex[:4]
     return f"{p}-{today}-{short_uuid}"
 

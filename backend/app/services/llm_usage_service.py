@@ -1,12 +1,14 @@
 """LLM 调用用量记录与成本估算服务。"""
 import time
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.logging import LOGGER as logger
 from app.core.config import settings
+from app.core.time import utc_now
 from app.db.models import LLMUsage
 
 
@@ -47,6 +49,13 @@ def _extract_usage(response) -> tuple[int, int, int]:
         total_tokens = usage.get("total_tokens", 0) or (input_tokens + output_tokens)
         return input_tokens, output_tokens, total_tokens
 
+    usage_metadata = getattr(response, "usage_metadata", {}) or {}
+    if usage_metadata:
+        input_tokens = usage_metadata.get("input_tokens", 0) or usage_metadata.get("prompt_tokens", 0) or 0
+        output_tokens = usage_metadata.get("output_tokens", 0) or usage_metadata.get("completion_tokens", 0) or 0
+        total_tokens = usage_metadata.get("total_tokens", 0) or (input_tokens + output_tokens)
+        return input_tokens, output_tokens, total_tokens
+
     # OpenAI raw response usage
     raw = getattr(response, "usage", None)
     if raw:
@@ -70,7 +79,6 @@ def record_llm_usage(
     """记录一次 LLM 调用的用量与耗时。"""
     if not db:
         return None
-
     try:
         input_tokens, output_tokens, total_tokens = _extract_usage(response)
         model_name = model or settings.LLM_MODEL
@@ -91,12 +99,44 @@ def record_llm_usage(
         db.add(usage)
         db.commit()
         return usage
-    except Exception as e:
+    except Exception as exc:
         db.rollback()
-        # 用量记录失败不应阻断主流程
-        logger.info(f"[LLM_USAGE] failed to record usage: {e}")
+        logger.info(f"[LLM_USAGE] failed to record usage: {exc}")
         return None
 
+
+def unwrap_structured_response(response):
+    """Return parsed structured data and the provider response carrying usage metadata."""
+    if isinstance(response, dict) and "parsed" in response and "raw" in response:
+        return response.get("parsed"), response.get("raw")
+    return response, response
+
+
+def record_outline_llm_usage(
+    outline_id: int,
+    scene_index: Optional[int],
+    request_type: str,
+    response,
+    latency_ms: int,
+    error: Optional[Exception] = None,
+) -> Optional[LLMUsage]:
+    """Persist one agent invocation without sharing the worker's main DB session."""
+    try:
+        from app.db.session import SessionLocal
+
+        with SessionLocal() as usage_db:
+            return record_llm_usage(
+                usage_db,
+                outline_id=outline_id,
+                scene_index=scene_index,
+                request_type=request_type,
+                response=response,
+                latency_ms=latency_ms,
+                error=error,
+            )
+    except Exception as exc:
+        logger.info(f"[LLM_USAGE] failed to record {request_type}: {exc}")
+        return None
 
 def get_outline_usage_summary(db: Session, outline_id: int) -> dict:
     """统计某次大纲生成的总用量和成本。"""
@@ -108,6 +148,26 @@ def get_outline_usage_summary(db: Session, outline_id: int) -> dict:
         "cost_usd": sum(u.cost_usd or 0 for u in rows),
         "calls": len(rows),
         "latency_ms": sum(u.latency_ms for u in rows),
+    }
+
+
+def get_outlines_usage_summaries(db: Session, outline_ids: list[int]) -> dict[int, dict]:
+    """Aggregate LLM usage for a page of outlines in one query."""
+    if not outline_ids:
+        return {}
+    rows = (
+        db.query(
+            LLMUsage.outline_id,
+            func.coalesce(func.sum(LLMUsage.total_tokens), 0),
+            func.coalesce(func.sum(LLMUsage.cost_usd), 0),
+        )
+        .filter(LLMUsage.outline_id.in_(outline_ids))
+        .group_by(LLMUsage.outline_id)
+        .all()
+    )
+    return {
+        outline_id: {"total_tokens": int(total_tokens or 0), "cost_usd": int(cost_usd or 0)}
+        for outline_id, total_tokens, cost_usd in rows
     }
 
 
@@ -145,7 +205,7 @@ def check_user_daily_budget(
     if max_cost_usd <= 0:
         return False, 0
 
-    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    today_start = utc_now().replace(hour=0, minute=0, second=0, microsecond=0)
     used = (
         db.query(LLMUsage)
         .filter(LLMUsage.created_at >= today_start)

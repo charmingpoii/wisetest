@@ -9,6 +9,19 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  build: {
+    chunkSizeWarningLimit: 700,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom', 'zustand'],
+          charts: ['recharts'],
+          markdown: ['react-markdown'],
+          vendor: ['axios', 'dayjs', 'uuid'],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

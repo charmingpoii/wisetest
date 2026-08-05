@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.security import verify_password, create_access_token, get_password_hash
+from app.core.time import utc_now
 from app.db.models import User, Role
 from app.schemas.auth import LoginResponse
 from app.schemas.user import UserCreate, UserOut
@@ -31,8 +32,7 @@ def login_user(db: Session, username: str, password: str) -> LoginResponse:
     )
 
     # Update last login
-    from datetime import datetime
-    user.last_login = datetime.utcnow()
+    user.last_login = utc_now()
     db.commit()
 
     return LoginResponse(

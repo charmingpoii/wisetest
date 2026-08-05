@@ -1,5 +1,6 @@
 import { Typography } from 'antd';
 import type { ReactNode } from 'react';
+import './index.css';
 
 const { Title, Text } = Typography;
 
@@ -11,27 +12,18 @@ interface PageHeaderProps {
 
 export default function PageHeader({ title, subtitle, extra }: PageHeaderProps) {
   return (
-    <div
-      style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'flex-start',
-        flexWrap: 'wrap',
-        gap: 16,
-        marginBottom: 24,
-      }}
-    >
-      <div>
-        <Title level={4} style={{ margin: 0, fontWeight: 600, color: '#1f2937' }}>
+    <div className="page-header">
+      <div className="page-header-copy">
+        <Title level={3} className="page-header-title">
           {title}
         </Title>
         {subtitle && (
-          <Text type="secondary" style={{ fontSize: 13, marginTop: 4, display: 'block' }}>
+          <Text type="secondary" className="page-header-subtitle">
             {subtitle}
           </Text>
         )}
       </div>
-      {extra && <div style={{ flexShrink: 0 }}>{extra}</div>}
+      {extra && <div className="page-header-actions">{extra}</div>}
     </div>
   );
 }

@@ -1,5 +1,0 @@
-
-> test-knowledge-frontend@1.0.0 build
-> tsc && vite build
-
-src/pages/TestCaseManage/index.tsx(15,31): error TS6133: 'regenerateOutline' is declared but its value is never read.

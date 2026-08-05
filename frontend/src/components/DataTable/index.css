@@ -1,0 +1,14 @@
+.data-table-empty-copy {
+  display: grid;
+  gap: 3px;
+}
+
+.data-table-empty-copy strong {
+  color: var(--huitest-text);
+  font-weight: 600;
+}
+
+.data-table-empty-copy span {
+  color: var(--huitest-text-secondary);
+  font-size: 13px;
+}

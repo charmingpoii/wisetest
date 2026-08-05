@@ -1,0 +1,50 @@
+services:
+  backend:
+    environment:
+      APP_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:?INITIAL_ADMIN_PASSWORD must be set}
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS must be set as a JSON array}
+      AUTO_CREATE_DB: "false"
+      BACKGROUND_JOBS_INLINE: "false"
+      AUTO_TEST_EXECUTION_ENABLED: "false"
+
+  worker-document-index:
+    environment:
+      APP_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:?INITIAL_ADMIN_PASSWORD must be set}
+      AUTO_CREATE_DB: "false"
+      BACKGROUND_JOBS_INLINE: "false"
+      AUTO_TEST_EXECUTION_ENABLED: "false"
+
+  worker-document-wiki:
+    environment:
+      APP_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:?INITIAL_ADMIN_PASSWORD must be set}
+      AUTO_CREATE_DB: "false"
+      BACKGROUND_JOBS_INLINE: "false"
+      AUTO_TEST_EXECUTION_ENABLED: "false"
+
+  worker-testcases:
+    environment:
+      APP_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:?INITIAL_ADMIN_PASSWORD must be set}
+      AUTO_CREATE_DB: "false"
+      BACKGROUND_JOBS_INLINE: "false"
+      AUTO_TEST_EXECUTION_ENABLED: "false"
+
+  worker-auto-test:
+    environment:
+      APP_ENV: production
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:?INITIAL_ADMIN_PASSWORD must be set}
+      AUTO_CREATE_DB: "false"
+      BACKGROUND_JOBS_INLINE: "false"
+      AUTO_TEST_EXECUTION_ENABLED: "false"
+
+  frontend:
+    ports: !override
+      - "80:80"

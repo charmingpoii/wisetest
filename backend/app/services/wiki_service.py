@@ -10,13 +10,13 @@ import os
 import re
 import traceback
 import unicodedata
-from datetime import datetime
 from typing import List, Optional, Tuple
 
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.logging import LOGGER as logger
+from app.core.time import utc_now
 from app.db.models import Document, WikiPage, WikiLink
 from app.db.session import SessionLocal
 from app.schemas.wiki import WikiCompilationOutput, WikiEntity, WikiConcept, WikiEntityConceptExtraction
@@ -116,7 +116,7 @@ def _source_path(slug: str) -> str:
 
 
 def _today_str() -> str:
-    return datetime.utcnow().strftime("%Y-%m-%d")
+    return utc_now().strftime("%Y-%m-%d")
 
 
 def _truncate_text(text: str, max_chars: int = 12000) -> str:
@@ -378,7 +378,7 @@ def _upsert_entity_concept_pages(
             if doc_id not in existing_sources:
                 existing_sources.append(doc_id)
                 page.sources = existing_sources
-            page.updated_at = datetime.utcnow()
+            page.updated_at = utc_now()
             updated_pages.append(page)
         else:
             page = WikiPage(
@@ -416,7 +416,7 @@ def _upsert_entity_concept_pages(
             if doc_id not in existing_sources:
                 existing_sources.append(doc_id)
                 page.sources = existing_sources
-            page.updated_at = datetime.utcnow()
+            page.updated_at = utc_now()
             updated_pages.append(page)
         else:
             page = WikiPage(
@@ -533,7 +533,7 @@ def _append_wiki_log(
     cross_refs: List[str],
 ) -> None:
     """Append a compilation entry to wiki/log.md."""
-    now = datetime.utcnow().strftime("%Y-%m-%d %H:%M")
+    now = utc_now().strftime("%Y-%m-%d %H:%M")
     created_names = [f"{p.path}（新建）" for p in created_pages]
     updated_names = [f"{p.path}（更新）" for p in updated_pages]
     all_changes = created_names + updated_names
@@ -588,6 +588,7 @@ def health_check_wiki(db: Session) -> dict:
     """
     from collections import defaultdict
     from sqlalchemy import func
+    from app.db.models import DocumentChunk, WikiNote
 
     pages = db.query(WikiPage).all()
     links = db.query(WikiLink).all()
@@ -656,6 +657,16 @@ def health_check_wiki(db: Session) -> dict:
     if type_counts.get("entity", 0) == 0:
         cross_dir_report["notes"].append("实体目录为空")
 
+    anchored_note_count = db.query(WikiNote).filter(WikiNote.note_type != "page").count()
+    orphaned_note_count = db.query(WikiNote).filter(WikiNote.anchor_status == "orphaned").count()
+    failed_note_indexes = db.query(WikiNote).filter(WikiNote.index_status == "failed").count()
+    chunk_document_count = db.query(func.count(func.distinct(DocumentChunk.document_id))).scalar() or 0
+    non_text_types = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp3", ".wav", ".m4a", ".mp4", ".webm", ".mov"]
+    parsed_document_count = db.query(Document).filter(
+        Document.parse_status == "completed",
+        ~Document.file_type.in_(non_text_types),
+    ).count()
+
     return {
         "consistency": {
             "issue_count": len(consistency_issues),
@@ -670,6 +681,17 @@ def health_check_wiki(db: Session) -> dict:
             "issues": island_pages,
         },
         "cross_directory": cross_dir_report,
+        "content_consumption": {
+            "parse_failures": db.query(Document).filter(Document.parse_status == "failed").count(),
+            "index_failures": db.query(Document).filter(Document.index_status == "failed").count(),
+            "parsed_documents": parsed_document_count,
+            "chunked_documents": chunk_document_count,
+            "chunk_consistency_gap": max(0, parsed_document_count - chunk_document_count),
+            "anchored_notes": anchored_note_count,
+            "orphaned_notes": orphaned_note_count,
+            "orphaned_note_rate": round(orphaned_note_count / anchored_note_count, 4) if anchored_note_count else 0,
+            "note_index_failures": failed_note_indexes,
+        },
     }
 
 
@@ -954,7 +976,7 @@ def generate_document_wiki(
 def generate_wiki_task(doc_id: int) -> None:
     """Background task wrapper for wiki generation.
 
-    Creates its own DB session so it can be run from BackgroundTasks.
+    Creates its own DB session so it can be run by the durable job worker.
     """
     db = SessionLocal()
     try:

@@ -77,8 +77,11 @@ def chat(
         )
         db.add(history)
         db.commit()
+        db.refresh(history)
 
-        return {"code": 200, "data": result.model_dump()}
+        response = result.model_dump()
+        response["chat_history_id"] = history.id
+        return {"code": 200, "data": response}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"对话失败: {str(e)}")
 
@@ -96,6 +99,7 @@ def get_chat_history(
     items = query.order_by(ChatHistory.created_at.desc()).limit(limit).all()
     return {"code": 200, "data": [{
         "id": h.id,
+        "chat_history_id": h.id,
         "session_id": h.session_id,
         "question": h.question,
         "answer": h.answer,

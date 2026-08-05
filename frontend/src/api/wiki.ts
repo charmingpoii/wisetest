@@ -38,6 +38,17 @@ export interface WikiHealth {
   completeness: { issue_count: number; issues: any[] };
   islands: { issue_count: number; issues: any[] };
   cross_directory: { page_counts: Record<string, number>; notes: string[] };
+  content_consumption?: {
+    parse_failures: number;
+    index_failures: number;
+    parsed_documents: number;
+    chunked_documents: number;
+    chunk_consistency_gap: number;
+    anchored_notes: number;
+    orphaned_notes: number;
+    orphaned_note_rate: number;
+    note_index_failures: number;
+  };
 }
 
 export const getWikiPages = (params?: {

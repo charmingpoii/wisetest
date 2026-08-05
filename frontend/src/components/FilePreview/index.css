@@ -1,0 +1,22 @@
+.file-preview-loading { padding: 24px; }
+.file-preview-docx { position: relative; height: 100%; min-height: 520px; overflow: auto; padding: 24px; background: #e9edf2; }
+.docx-rendering { position: sticky; top: 0; z-index: 3; display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 12px; background: rgb(255 255 255 / 92%); border: 1px solid #dfe3e8; border-radius: 6px; }
+.docx-render-root .docx-wrapper { padding: 12px 0 28px; background: transparent; }
+.docx-render-root .docx-wrapper > section.docx-preview-page { margin: 0 auto 20px; box-shadow: 0 4px 20px rgb(31 42 55 / 14%); }
+.file-preview-content { height: 100%; overflow: auto; padding: 24px 32px; background: #fff; }
+.file-preview-text { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.file-preview-editor { height: 100%; min-height: 520px; }
+.file-preview-markdown { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100%; min-height: 520px; }
+.file-preview-markdown > .ant-segmented { justify-self: end; margin: 8px 12px; }
+.monaco-editor .monaco-chunk-highlight { background: rgb(255 214 10 / 42%); }
+.file-preview-image { display: grid; place-items: center; min-height: 100%; padding: 24px; overflow: auto; background: #f3f5f7; }
+.file-preview-image img { display: block; max-width: 100%; height: auto; }
+.file-preview-media { display: grid; place-items: center; min-height: 100%; padding: 24px; background: #111820; }
+.file-preview-media audio { width: min(680px, 100%); }
+.file-preview-media video { width: min(960px, 100%); max-height: 72vh; }
+.file-preview-empty { display: grid; place-items: center; align-content: center; gap: 16px; min-height: 420px; padding: 24px; }
+
+@media (max-width: 767px) {
+  .file-preview-docx { padding: 10px; }
+  .docx-render-root { overflow-x: auto; }
+}

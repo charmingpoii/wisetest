@@ -1,29 +1,34 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  Drawer, Button, Table, Tag, Space, Select, message, Row, Col,
-  Typography, Card, Popconfirm, Collapse, Alert, Tree, Checkbox, Modal, Input,
+  Drawer, Button, Table, Tag, Space, Select, message,
+  Typography, Popconfirm, Collapse, Tree, Checkbox, Modal, Input, Tooltip,
 } from 'antd';
 import type { TableRowSelection } from 'antd/es/table/interface';
 import type { DataNode } from 'antd/es/tree';
 import {
   CloseOutlined, CheckCircleOutlined, CloseCircleOutlined,
   ExclamationCircleOutlined, ReloadOutlined, UndoOutlined,
+  MenuUnfoldOutlined, LeftOutlined, RightOutlined, AimOutlined,
 } from '@ant-design/icons';
 import {
   getOutlineScenes, getOutlineTestCases, matchTestCase,
   approveTestCase, batchApproveTestCases, finishOutlineReview,
   regenerateTestCase, regenerateScene,
 } from '@/api/testcase';
+import { confirmDiscardChanges, useUnsavedChanges } from '@/components/Workspace/context';
 import ActionButtonGroup from '@/components/ActionButtonGroup';
+import './index.css';
 
 const { Title, Text } = Typography;
-const { Panel } = Collapse;
 
 interface Scene {
   index: number;
   scene: string;
   requirement?: string;
   iteration_version?: string;
+  case_count?: number;
+  approved_count?: number;
+  rejected_count?: number;
 }
 
 interface TestCaseItem {
@@ -66,9 +71,14 @@ export default function TestCaseReviewDrawer({
   const [loading, setLoading] = useState(false);
   const [selectedRowKeys, setSelectedRowKeys] = useState<React.Key[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [activeKeys, setActiveKeys] = useState<(number | string)[]>([]);
+  const [activeKeys, setActiveKeys] = useState<string[]>([]);
   const [expandedTreeKeys, setExpandedTreeKeys] = useState<string[]>([]);
+  const [selectedTreeKeys, setSelectedTreeKeys] = useState<string[]>([]);
+  const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
+  const [currentUncoveredSceneIndex, setCurrentUncoveredSceneIndex] = useState<number | null>(null);
   const [allScenesModalOpen, setAllScenesModalOpen] = useState(false);
+  const [loadingSceneIndexes, setLoadingSceneIndexes] = useState<number[]>([]);
+  const loadedSceneIndexes = useRef(new Set<number>());
 
   // 重新生成指令弹窗（单条用例 / 单测试点共用）
   const [regenTarget, setRegenTarget] = useState<
@@ -76,34 +86,67 @@ export default function TestCaseReviewDrawer({
   >(null);
   const [regenInstruction, setRegenInstruction] = useState('');
   const [regenLoading, setRegenLoading] = useState(false);
+  const regenDirty = visible && regenTarget != null && Boolean(regenInstruction.trim());
+  useUnsavedChanges(regenDirty);
+
+  const requestCloseRegenerate = async () => {
+    if (regenDirty && !(await confirmDiscardChanges('当前重新生成指令将被清空。'))) return;
+    setRegenTarget(null);
+    setRegenInstruction('');
+  };
+
+  const requestCloseDrawer = async () => {
+    if (regenDirty && !(await confirmDiscardChanges('当前重新生成指令将被清空。'))) return;
+    setRegenTarget(null);
+    setRegenInstruction('');
+    onClose();
+  };
+
+  const fetchSceneSummary = useCallback(async () => {
+    if (!outlineId) return [];
+    const response = await getOutlineScenes(outlineId);
+    const loadedScenes: Scene[] = (Array.isArray(response) ? response : response?.data) || [];
+    setScenes(loadedScenes);
+    return loadedScenes;
+  }, [outlineId]);
 
   const fetchData = useCallback(async () => {
     if (!outlineId) return;
     setLoading(true);
     try {
-      const [scenesRes, casesRes] = await Promise.all([
-        getOutlineScenes(outlineId),
-        getOutlineTestCases(outlineId, { limit: 500 }),
-      ]);
-      const loadedScenes: Scene[] = (Array.isArray(scenesRes) ? scenesRes : scenesRes?.data) || [];
-      const loadedCases: TestCaseItem[] = casesRes.items || [];
-      setScenes(loadedScenes);
-      setCases(loadedCases);
+      await fetchSceneSummary();
+      setCases([]);
+      loadedSceneIndexes.current.clear();
       setSelectedRowKeys([]);
-
-      const keys: (number | string)[] = loadedScenes.map((s) => s.index);
-      const hasUnmatched = loadedCases.some(
-        (c) =>
-          c.scene_index == null ||
-          !loadedScenes.some((s) => s.index === c.scene_index)
-      );
-      if (hasUnmatched) keys.push('unmatched');
-      setActiveKeys(keys);
-      setExpandedTreeKeys(loadedScenes.map((s) => `scene-${s.index}`));
+      setActiveKeys([]);
+      setExpandedTreeKeys([]);
+      setSelectedTreeKeys([]);
+      setMobileTreeOpen(false);
     } catch (e: any) {
       message.error(e?.response?.data?.detail || '加载审批数据失败');
     } finally {
       setLoading(false);
+    }
+  }, [outlineId, fetchSceneSummary]);
+
+  const loadSceneCases = useCallback(async (sceneIndex: number, force = false) => {
+    if (!outlineId || (!force && loadedSceneIndexes.current.has(sceneIndex))) return;
+    setLoadingSceneIndexes((prev) => [...prev, sceneIndex]);
+    try {
+      const response = await getOutlineTestCases(outlineId, {
+        scene_index: sceneIndex,
+        limit: 500,
+      });
+      const items: TestCaseItem[] = response.items || [];
+      setCases((prev) => [
+        ...prev.filter((item) => item.scene_index !== sceneIndex),
+        ...items,
+      ]);
+      loadedSceneIndexes.current.add(sceneIndex);
+    } catch (e: any) {
+      message.error(e?.response?.data?.detail || '加载测试点用例失败');
+    } finally {
+      setLoadingSceneIndexes((prev) => prev.filter((index) => index !== sceneIndex));
     }
   }, [outlineId]);
 
@@ -131,15 +174,15 @@ export default function TestCaseReviewDrawer({
 
   const sceneStats = useMemo(() => {
     const stats: Record<number, { total: number; approved: number; rejected: number }> = {};
-    cases.forEach((c) => {
-      const idx = c.scene_index ?? -1;
-      if (!stats[idx]) stats[idx] = { total: 0, approved: 0, rejected: 0 };
-      stats[idx].total += 1;
-      if (c.approval_status === 'approved') stats[idx].approved += 1;
-      if (c.approval_status === 'rejected') stats[idx].rejected += 1;
+    scenes.forEach((scene) => {
+      stats[scene.index] = {
+        total: scene.case_count || 0,
+        approved: scene.approved_count || 0,
+        rejected: scene.rejected_count || 0,
+      };
     });
     return stats;
-  }, [cases]);
+  }, [scenes]);
 
   const requirementGroups = useMemo(() => {
     const groups = new Map<string, Scene[]>();
@@ -175,23 +218,60 @@ export default function TestCaseReviewDrawer({
     [scenes, sceneStats]
   );
 
-  const handleJumpToScene = (sceneIndex: number) => {
-    // 展开对应折叠面板
-    setActiveKeys((prev) => (prev.includes(sceneIndex) ? prev : [...prev, sceneIndex]));
-    // 展开左侧树节点
-    setExpandedTreeKeys((prev) => {
-      const key = `scene-${sceneIndex}`;
-      return prev.includes(key) ? prev : [...prev, key];
-    });
-    // 平滑滚动到场景标题
-    setTimeout(() => {
-      document
-        .getElementById(`scene-header-${sceneIndex}`)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 50);
-  };
+  const focusScene = useCallback((
+    sceneIndex: number,
+    options: { ensurePanelOpen?: boolean; scroll?: boolean; closeTree?: boolean } = {},
+  ) => {
+    const { ensurePanelOpen = true, scroll = true, closeTree = true } = options;
+    const panelKey = String(sceneIndex);
 
-  const handleMatch = async (caseId: number, sceneIndex: number) => {
+    if (ensurePanelOpen) {
+      setActiveKeys((prev) => (prev.includes(panelKey) ? prev : [...prev, panelKey]));
+    }
+    void loadSceneCases(sceneIndex);
+    setSelectedTreeKeys([`scene-${sceneIndex}`]);
+    setExpandedTreeKeys((prev) => {
+      const scene = scenes.find((item) => item.index === sceneIndex);
+      const requirement = scene?.requirement?.trim() || '未分组';
+      const requirementKey = `req-${requirement}`;
+      return prev.includes(requirementKey) ? prev : [...prev, requirementKey];
+    });
+    if (closeTree) setMobileTreeOpen(false);
+
+    if (scroll) {
+      setTimeout(() => {
+        document
+          .getElementById(`scene-header-${sceneIndex}`)
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 50);
+    }
+  }, [loadSceneCases, scenes]);
+
+  const handleJumpToScene = useCallback((sceneIndex: number) => {
+    setCurrentUncoveredSceneIndex(sceneIndex);
+    focusScene(sceneIndex);
+  }, [focusScene]);
+
+  useEffect(() => {
+    if (uncoveredScenes.length === 0) {
+      setCurrentUncoveredSceneIndex(null);
+      return;
+    }
+
+    if (currentUncoveredSceneIndex == null) {
+      setCurrentUncoveredSceneIndex(uncoveredScenes[0].index);
+      return;
+    }
+
+    if (!uncoveredScenes.some((scene) => scene.index === currentUncoveredSceneIndex)) {
+      const nextScene = uncoveredScenes.find((scene) => scene.index > currentUncoveredSceneIndex)
+        || uncoveredScenes[0];
+      setCurrentUncoveredSceneIndex(nextScene.index);
+      focusScene(nextScene.index);
+    }
+  }, [currentUncoveredSceneIndex, focusScene, uncoveredScenes]);
+
+  const handleMatch = useCallback(async (caseId: number, sceneIndex: number) => {
     try {
       // 拦截器已解包，res 即用例对象本身（含新的 scene_index/match_status/matched_by）
       const updated = await matchTestCase(caseId, sceneIndex);
@@ -199,25 +279,27 @@ export default function TestCaseReviewDrawer({
         prev.map((c) => (c.id === caseId ? { ...c, ...updated } : c))
       );
       // 确保目标分组面板展开，避免用例“移动后看不到”（additive，不收起其它面板）
-      const targetKey: number | string = sceneIndex === -1 ? 'unmatched' : sceneIndex;
+      const targetKey = sceneIndex === -1 ? 'unmatched' : String(sceneIndex);
       setActiveKeys((prev) => (prev.includes(targetKey) ? prev : [...prev, targetKey]));
+      await fetchSceneSummary();
       message.success('匹配已更新');
     } catch (e: any) {
       message.error(e?.response?.data?.detail || '匹配失败');
     }
-  };
+  }, [fetchSceneSummary]);
 
-  const handleApprove = async (caseId: number, status: 'approved' | 'rejected') => {
+  const handleApprove = useCallback(async (caseId: number, status: 'approved' | 'rejected') => {
     try {
       await approveTestCase(caseId, status);
       setCases((prev) =>
         prev.map((c) => (c.id === caseId ? { ...c, approval_status: status } : c))
       );
+      await fetchSceneSummary();
       message.success('审批已更新');
     } catch (e: any) {
       message.error(e?.response?.data?.detail || '审批失败');
     }
-  };
+  }, [fetchSceneSummary]);
 
   const openRegenCase = (record: TestCaseItem) => {
     setRegenTarget({ type: 'case', id: record.id, title: record.title });
@@ -263,6 +345,7 @@ export default function TestCaseReviewDrawer({
         prev.map((c) => (selectedRowKeys.includes(c.id) ? { ...c, approval_status: status } : c))
       );
       setSelectedRowKeys([]);
+      await fetchSceneSummary();
       message.success('批量审批成功');
     } catch (e: any) {
       message.error(e?.response?.data?.detail || '批量审批失败');
@@ -295,9 +378,10 @@ export default function TestCaseReviewDrawer({
         })
       );
       // 确保目标分组面板展开
-      const targetKey: number | string = sceneIndex === -1 ? 'unmatched' : sceneIndex;
+      const targetKey = sceneIndex === -1 ? 'unmatched' : String(sceneIndex);
       setActiveKeys((prev) => (prev.includes(targetKey) ? prev : [...prev, targetKey]));
       setSelectedRowKeys([]);
+      await fetchSceneSummary();
       message.success('批量匹配成功');
     } catch (e: any) {
       message.error(e?.response?.data?.detail || '批量匹配失败');
@@ -420,7 +504,7 @@ export default function TestCaseReviewDrawer({
         ),
       },
     ],
-    [sceneOptions]
+    [handleApprove, handleMatch, sceneOptions]
   );
 
   const groupRowSelection = (groupCases: TestCaseItem[]): TableRowSelection<TestCaseItem> => {
@@ -452,11 +536,16 @@ export default function TestCaseReviewDrawer({
     }
   };
 
-  const handleCollapseChange = (keys: string | string[] | number | number[]) => {
-    if (Array.isArray(keys)) {
-      setActiveKeys(keys);
-    } else {
-      setActiveKeys([keys]);
+  const handleCollapseChange = (keys: string | string[]) => {
+    const nextKeys = (Array.isArray(keys) ? keys : [keys]).map(String);
+    const openedSceneKey = nextKeys.find((key) => (
+      key !== 'unmatched'
+      && /^\d+$/.test(key)
+      && !activeKeys.includes(key)
+    ));
+    setActiveKeys(nextKeys);
+    if (openedSceneKey != null) {
+      focusScene(Number(openedSceneKey), { ensurePanelOpen: false });
     }
   };
 
@@ -466,24 +555,16 @@ export default function TestCaseReviewDrawer({
 
     if (key.startsWith('scene-')) {
       const idx = Number(key.replace('scene-', ''));
-      setActiveKeys((prev) => (prev.includes(idx) ? prev : [...prev, idx]));
-      setTimeout(() => {
-        const el = document.getElementById(`scene-header-${idx}`);
-        el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 50);
+      focusScene(idx);
     } else if (key.startsWith('req-')) {
       const req = key.replace('req-', '');
       const reqSceneIndexes = requirementGroups
         .find((g) => g.requirement === req)
         ?.scenes.map((s) => s.index) || [];
-      setActiveKeys((prev) => Array.from(new Set([...prev, ...reqSceneIndexes])));
+      if (reqSceneIndexes.length > 0) {
+        focusScene(reqSceneIndexes[0]);
+      }
     }
-  };
-
-  const handleExpandAll = () => {
-    const keys: (number | string)[] = scenes.map((s) => s.index);
-    if (grouped.unmatched.length > 0) keys.push('unmatched');
-    setActiveKeys(keys);
   };
 
   const renderStatsTags = (stats: { total: number; approved: number; rejected: number }, uncovered: boolean) => {
@@ -606,27 +687,44 @@ export default function TestCaseReviewDrawer({
     );
   };
 
+  const currentUncoveredPosition = uncoveredScenes.findIndex(
+    (scene) => scene.index === currentUncoveredSceneIndex
+  );
+  const canApproveOutline = uncoveredScenes.length === 0;
+
   return (
     <Drawer
+      rootClassName="testcase-review-drawer"
       title={
-        <div>
+        <div className="testcase-review-drawer-title">
           <Title level={5} style={{ margin: 0 }}>测试用例审批</Title>
           {outlineTitle && <Text type="secondary">{outlineTitle}</Text>}
         </div>
       }
       placement="right"
       width="90%"
-      onClose={onClose}
+      onClose={requestCloseDrawer}
       open={visible}
       footer={
-        <Space>
-          <Button onClick={onClose}>关闭</Button>
+        <Space wrap>
+          <Button onClick={requestCloseDrawer}>关闭</Button>
+          {!canApproveOutline && (
+            <Tag color="warning">仍有 {uncoveredScenes.length} 个测试点未覆盖</Tag>
+          )}
           <Popconfirm
             title="确认完成审批？"
-            description="完成后将更新大纲审批状态"
+            description={canApproveOutline
+              ? '完成后将更新大纲审批状态'
+              : `仍有 ${uncoveredScenes.length} 个测试点未覆盖，不能通过审批`}
             onConfirm={() => handleFinish('approved')}
+            disabled={!canApproveOutline}
           >
-            <Button type="primary" icon={<CheckCircleOutlined />} loading={submitting}>
+            <Button
+              type="primary"
+              icon={<CheckCircleOutlined />}
+              loading={submitting}
+              disabled={!canApproveOutline}
+            >
               通过并关闭
             </Button>
           </Popconfirm>
@@ -641,75 +739,119 @@ export default function TestCaseReviewDrawer({
         </Space>
       }
     >
-      <Row gutter={16} style={{ height: '100%' }}>
-        <Col span={6} style={{ borderRight: '1px solid #f0f0f0', paddingRight: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+      <div className="testcase-review-workspace">
+        <button
+          type="button"
+          className={`testcase-review-tree-mask${mobileTreeOpen ? ' is-open' : ''}`}
+          aria-label="关闭测试点树"
+          onClick={() => setMobileTreeOpen(false)}
+        />
+
+        <aside className={`testcase-review-sidebar${mobileTreeOpen ? ' is-open' : ''}`}>
+          <div className="testcase-review-sidebar-header">
             <Title level={5} style={{ margin: 0 }}>大纲测试点</Title>
-            <Button size="small" onClick={() => setAllScenesModalOpen(true)}>
-              查看全部测试点
-            </Button>
+            <Space size={4}>
+              <Button size="small" onClick={() => setAllScenesModalOpen(true)}>
+                查看全部
+              </Button>
+              <Tooltip title="关闭测试点树">
+                <Button
+                  className="testcase-review-mobile-close"
+                  type="text"
+                  size="small"
+                  aria-label="关闭测试点树"
+                  icon={<CloseOutlined />}
+                  onClick={() => setMobileTreeOpen(false)}
+                />
+              </Tooltip>
+            </Space>
           </div>
-          <div style={{ marginBottom: 12 }}>
-            <Button
-              size="small"
-              type="primary"
-              onClick={handleExpandAll}
-              block
-            >
-              全部用例 ({cases.length})
-            </Button>
+          <div className="testcase-review-sidebar-summary">
+            <Text type="secondary">
+              共 {scenes.reduce((total, scene) => total + (scene.case_count || 0), 0)} 条用例，展开测试点加载详情
+            </Text>
           </div>
-          <div style={{ maxHeight: 'calc(100vh - 240px)', overflow: 'auto' }}>
+          <div className="testcase-review-tree-scroll">
             <Tree
               treeData={treeData}
               expandedKeys={expandedTreeKeys}
+              selectedKeys={selectedTreeKeys}
               onExpand={(keys) => setExpandedTreeKeys(keys as string[])}
               onSelect={handleTreeSelect}
               selectable
               showLine
             />
           </div>
-        </Col>
+        </aside>
 
-        <Col span={18} style={{ position: 'relative' }}>
-          <Title level={5}>按测试点分组查看</Title>
+        <main className="testcase-review-main">
+          <div className="testcase-review-toolbar">
+            <div className="testcase-review-toolbar-heading">
+              <Button
+                className="testcase-review-tree-trigger"
+                icon={<MenuUnfoldOutlined />}
+                onClick={() => setMobileTreeOpen(true)}
+              >
+                测试点树
+              </Button>
+              <Title level={5}>按测试点分组查看</Title>
+            </div>
 
-          {uncoveredScenes.length > 0 && (
-            <Alert
-              type="warning"
-              showIcon
-              style={{ marginBottom: 16 }}
-              message={`有 ${uncoveredScenes.length} 个测试点尚未生成用例，请检查是否遗漏`}
-              description={
-                <Space wrap>
-                  {uncoveredScenes.map((s) => (
-                    <Button
-                      key={s.index}
-                      type="link"
-                      size="small"
-                      onClick={() => handleJumpToScene(s.index)}
-                    >
-                      [{s.index}] {s.scene}
-                    </Button>
-                  ))}
-                </Space>
-              }
-            />
-          )}
+            {uncoveredScenes.length > 0 && (
+              <div className="testcase-review-uncovered-nav" aria-label="遗漏测试点导航">
+                <Tag icon={<ExclamationCircleOutlined />} color="warning">
+                  遗漏 {uncoveredScenes.length}
+                </Tag>
+                <Select
+                  aria-label="当前遗漏测试点"
+                  className="testcase-review-uncovered-select"
+                  size="small"
+                  value={currentUncoveredSceneIndex ?? undefined}
+                  onChange={handleJumpToScene}
+                  options={uncoveredScenes.map((scene) => ({
+                    value: scene.index,
+                    label: `[${scene.index}] ${scene.scene}`,
+                  }))}
+                />
+                <Tooltip title="定位当前遗漏测试点">
+                  <Button
+                    size="small"
+                    aria-label="定位当前遗漏测试点"
+                    icon={<AimOutlined />}
+                    disabled={currentUncoveredSceneIndex == null}
+                    onClick={() => {
+                      if (currentUncoveredSceneIndex != null) {
+                        handleJumpToScene(currentUncoveredSceneIndex);
+                      }
+                    }}
+                  />
+                </Tooltip>
+                <Tooltip title="上一个遗漏测试点">
+                  <Button
+                    size="small"
+                    aria-label="上一个遗漏测试点"
+                    icon={<LeftOutlined />}
+                    disabled={currentUncoveredPosition <= 0}
+                    onClick={() => handleJumpToScene(uncoveredScenes[currentUncoveredPosition - 1].index)}
+                  />
+                </Tooltip>
+                <Tooltip title="下一个遗漏测试点">
+                  <Button
+                    size="small"
+                    aria-label="下一个遗漏测试点"
+                    icon={<RightOutlined />}
+                    disabled={
+                      currentUncoveredPosition < 0
+                      || currentUncoveredPosition >= uncoveredScenes.length - 1
+                    }
+                    onClick={() => handleJumpToScene(uncoveredScenes[currentUncoveredPosition + 1].index)}
+                  />
+                </Tooltip>
+              </div>
+            )}
 
-          {selectedRowKeys.length > 0 && (
-            <Card
-              size="small"
-              style={{
-                marginBottom: 16,
-                position: 'sticky',
-                top: 0,
-                zIndex: 10,
-                background: 'var(--huitest-info-light)',
-                borderColor: 'var(--huitest-primary)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            {selectedRowKeys.length > 0 && (
+              <div className="testcase-review-batch-toolbar">
                 <Text strong>已选择 {selectedRowKeys.length} 条用例</Text>
                 <Popconfirm
                   title="确认批量驳回？"
@@ -739,46 +881,57 @@ export default function TestCaseReviewDrawer({
                   清空选择
                 </Button>
               </div>
-            </Card>
-          )}
-
-          <Collapse activeKey={activeKeys} onChange={handleCollapseChange}>
-            {scenes.map((s) => {
-              const groupCases = grouped.map[s.index] || [];
-              return (
-                <Panel header={renderScenePanelHeader(s, groupCases)} key={s.index}>
-                  <Table
-                    rowKey="id"
-                    columns={columns}
-                    dataSource={groupCases}
-                    loading={loading}
-                    pagination={false}
-                    rowSelection={groupRowSelection(groupCases)}
-                    scroll={{ x: 'max-content' }}
-                    locale={{ emptyText: '该测试点下暂无生成用例' }}
-                    size="small"
-                  />
-                </Panel>
-              );
-            })}
-            {grouped.unmatched.length > 0 && (
-              <Panel header={renderUnmatchedPanelHeader(grouped.unmatched)} key="unmatched">
-                <Table
-                  rowKey="id"
-                  columns={columns}
-                  dataSource={grouped.unmatched}
-                  loading={loading}
-                  pagination={false}
-                  rowSelection={groupRowSelection(grouped.unmatched)}
-                  scroll={{ x: 'max-content' }}
-                  locale={{ emptyText: '暂无未匹配用例' }}
-                  size="small"
-                />
-              </Panel>
             )}
-          </Collapse>
-        </Col>
-      </Row>
+          </div>
+
+          <div className="testcase-review-case-scroll">
+            <Collapse
+              activeKey={activeKeys}
+              onChange={handleCollapseChange}
+              destroyOnHidden
+              items={[
+                ...scenes.map((s) => {
+                  const groupCases = grouped.map[s.index] || [];
+                  return {
+                    key: String(s.index),
+                    label: renderScenePanelHeader(s, groupCases),
+                    children: (
+                      <Table
+                        rowKey="id"
+                        columns={columns}
+                        dataSource={groupCases}
+                        loading={loadingSceneIndexes.includes(s.index)}
+                        pagination={false}
+                        rowSelection={groupRowSelection(groupCases)}
+                        scroll={{ x: 'max-content' }}
+                        locale={{ emptyText: '该测试点下暂无生成用例' }}
+                        size="small"
+                      />
+                    ),
+                  };
+                }),
+                ...(grouped.unmatched.length > 0 ? [{
+                  key: 'unmatched',
+                  label: renderUnmatchedPanelHeader(grouped.unmatched),
+                  children: (
+                    <Table
+                      rowKey="id"
+                      columns={columns}
+                      dataSource={grouped.unmatched}
+                      loading={loading}
+                      pagination={false}
+                      rowSelection={groupRowSelection(grouped.unmatched)}
+                      scroll={{ x: 'max-content' }}
+                      locale={{ emptyText: '暂无未匹配用例' }}
+                      size="small"
+                    />
+                  ),
+                }] : []),
+              ]}
+            />
+          </div>
+        </main>
+      </div>
 
       <Modal
         title="全部测试点"
@@ -801,13 +954,13 @@ export default function TestCaseReviewDrawer({
       <Modal
         title={regenTarget?.type === 'scene' ? '重新生成该测试点的用例' : '重新生成此用例'}
         open={regenTarget != null}
-        onCancel={() => { setRegenTarget(null); setRegenInstruction(''); }}
+        onCancel={requestCloseRegenerate}
         onOk={handleRegenConfirm}
         confirmLoading={regenLoading}
         okText="重新生成"
         cancelText="取消"
         width={560}
-        destroyOnClose
+        destroyOnHidden
       >
         {regenTarget && (
           <div style={{ marginBottom: 12 }}>

@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import time
 import uuid
 from typing import List, Optional, Dict, Any, Tuple, Type
@@ -88,10 +89,14 @@ def load_xmind_document(file_path: str) -> List[LCDocument]:
     import json
 
     texts = []
+    legacy_xml = None
     try:
         with zipfile.ZipFile(file_path, 'r') as zf:
             if 'content.json' in zf.namelist():
                 data = json.loads(zf.read('content.json'))
+            elif 'content.xml' in zf.namelist():
+                legacy_xml = zf.read('content.xml')
+                data = []
             else:
                 data = []
     except Exception:
@@ -111,6 +116,14 @@ def load_xmind_document(file_path: str) -> List[LCDocument]:
         if root:
             texts.append(f"【Sheet: {sheet.get('title', '未命名')}】")
             extract_topics(root, 0)
+
+    if legacy_xml:
+        import xml.etree.ElementTree as ET
+
+        xml_root = ET.fromstring(legacy_xml)
+        for element in xml_root.iter():
+            if element.tag.rsplit("}", 1)[-1] == "title" and element.text:
+                texts.append(element.text.strip())
 
     return [LCDocument(page_content="\n".join(texts), metadata={"source": file_path})]
 
@@ -149,10 +162,18 @@ class RAGService:
             chunk_size=500,
             chunk_overlap=50,
             separators=["\n\n", "\n", "。", "；", " ", ""],
+            add_start_index=True,
         )
+        from chromadb.config import Settings as ChromaSettings
+
         self.vectorstore = Chroma(
             persist_directory=settings.CHROMA_PERSIST_DIR,
             embedding_function=self.embeddings,
+            client_settings=ChromaSettings(
+                anonymized_telemetry=False,
+                is_persistent=True,
+                persist_directory=settings.CHROMA_PERSIST_DIR,
+            ),
         )
         self.strategy = build_retrieval_strategy(
             settings.RETRIEVAL_STRATEGY,
@@ -164,9 +185,13 @@ class RAGService:
         self.retriever = None
         self._init_qa_chain()
 
-    def get_structured_llm(self, output_schema: Type[BaseModel]) -> Any:
+    def get_structured_llm(self, output_schema: Type[BaseModel], include_raw: bool = False) -> Any:
         """返回一个绑定 Pydantic schema 的结构化输出 LLM。"""
-        return self.llm_gen.with_structured_output(output_schema, method="json_mode")
+        return self.llm_gen.with_structured_output(
+            output_schema,
+            method="json_mode",
+            include_raw=include_raw,
+        )
 
     def _init_qa_chain(self):
         prompt_template = """你是一个专业的智能测试助手。请基于以下检索到的上下文信息和历史对话记录，准确、专业地回答用户的问题。
@@ -194,17 +219,27 @@ class RAGService:
         if file_type == ".pdf":
             loader = PyPDFLoader(file_path)
             return loader.load()
-        elif file_type in [".docx", ".doc"]:
+        elif file_type == ".docx":
             return load_word_document(file_path)
-        elif file_type == ".md":
+        elif file_type == ".doc":
+            from app.services.preview_conversion_service import convert_office_file
+            with convert_office_file(file_path, "docx") as converted_path:
+                return load_word_document(converted_path)
+        elif file_type in {".md", ".markdown"}:
             return load_markdown_document(file_path)
         elif file_type == ".txt":
             loader = TextLoader(file_path, encoding="utf-8")
             return loader.load()
-        elif file_type in [".xlsx", ".xls"]:
+        elif file_type == ".xlsx":
             return load_excel_document(file_path)
+        elif file_type == ".xls":
+            from app.services.preview_conversion_service import convert_office_file
+            with convert_office_file(file_path, "xlsx") as converted_path:
+                return load_excel_document(converted_path)
         elif file_type == ".xmind":
             return load_xmind_document(file_path)
+        elif file_type in {".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp3", ".wav", ".m4a", ".mp4", ".webm", ".mov"}:
+            return []
         else:
             raise ValueError(f"Unsupported file type: {file_type}")
 
@@ -214,7 +249,8 @@ class RAGService:
         file_type: str,
         document_id: int,
         document_name: str,
-        category_name: Optional[str] = None
+        category_name: Optional[str] = None,
+        db=None,
     ) -> int:
         """Parse, split, embed and store document. Returns chunk count."""
         raw_docs = self.load_document(file_path, file_type)
@@ -230,19 +266,57 @@ class RAGService:
 
         chunks = self.text_splitter.split_documents(raw_docs)
 
-        # Remove old chunks for this document if re-indexing
+        chunk_ids = [f"{document_id}_{idx}" for idx in range(len(chunks))]
+        if db is not None:
+            from app.db.models import Document, DocumentChunk
+
+            db.query(DocumentChunk).filter(DocumentChunk.document_id == document_id).delete(
+                synchronize_session=False
+            )
+            for idx, chunk in enumerate(chunks):
+                metadata = dict(chunk.metadata or {})
+                raw_page = metadata.get("page_number", metadata.get("page"))
+                page_number = int(raw_page) + (1 if metadata.get("page_number") is None and raw_page is not None else 0) if raw_page is not None else None
+                content = chunk.page_content or ""
+                start = metadata.get("start_index")
+                db.add(DocumentChunk(
+                    chunk_key=chunk_ids[idx],
+                    document_id=document_id,
+                    ordinal=idx,
+                    page_number=page_number,
+                    source_start=int(start) if start is not None else None,
+                    source_end=(int(start) + len(content)) if start is not None else None,
+                    content=content,
+                    content_hash=hashlib.sha256(content.encode("utf-8")).hexdigest(),
+                    meta_info=metadata,
+                ))
+            page_numbers = [
+                value for value in (
+                    (int((item.metadata or {}).get("page", -1)) + 1)
+                    if (item.metadata or {}).get("page") is not None else None
+                    for item in raw_docs
+                ) if value is not None
+            ]
+            document_row = db.query(Document).filter(Document.id == document_id).first()
+            if document_row:
+                document_row.parse_status = "completed"
+                document_row.parse_error = None
+                document_row.index_status = "processing"
+                document_row.page_count = max(page_numbers) if page_numbers else None
+            db.commit()
+
+        # Upsert deterministic IDs first. Stale IDs are removed only after the
+        # replacement succeeds, so re-indexing does not create an empty window.
+        if chunks:
+            self.vectorstore.add_documents(chunks, ids=chunk_ids)
         try:
             existing = self.vectorstore.get(where={"document_id": document_id})
-            if existing and existing["ids"]:
-                self.vectorstore._collection.delete(ids=existing["ids"])
-        except Exception:
-            pass
-
-        # Add new chunks with deterministic IDs so evaluation datasets can reference them
-        if chunks:
-            chunk_ids = [f"{document_id}_{idx}" for idx in range(len(chunks))]
-            self.vectorstore.add_documents(chunks, ids=chunk_ids)
-            self.vectorstore.persist()
+            stale_ids = set(existing.get("ids") or []) - set(chunk_ids) if existing else set()
+            if stale_ids:
+                self.vectorstore._collection.delete(ids=list(stale_ids))
+        except Exception as exc:
+            logger.info(f"[RAG] stale chunk cleanup failed for document {document_id}: {exc}")
+        self.vectorstore.persist()
 
         return len(chunks)
 

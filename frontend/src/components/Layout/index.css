@@ -1,0 +1,113 @@
+.app-shell {
+  min-height: 100dvh;
+  background: var(--huitest-bg);
+}
+
+.app-sidebar {
+  overflow: hidden;
+  background: var(--huitest-sidebar) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  height: 56px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.app-sidebar .ant-menu {
+  padding: 10px 8px;
+}
+
+.app-sidebar .ant-menu-item,
+.app-sidebar .ant-menu-submenu-title {
+  margin-block: 2px;
+  margin-inline: 0;
+  width: 100%;
+}
+
+.app-main {
+  min-width: 0;
+  background: var(--huitest-bg);
+}
+
+.app-header {
+  z-index: 2;
+  display: flex;
+  flex: 0 0 56px;
+  align-items: center;
+  justify-content: space-between;
+  height: 56px;
+  padding: 0 20px;
+  line-height: normal;
+  background: var(--huitest-surface);
+  border-bottom: 1px solid var(--huitest-border);
+}
+
+.app-header-icon-button.ant-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--huitest-text-secondary);
+  font-size: 17px;
+}
+
+.app-header-icon-button.ant-btn:hover {
+  color: var(--huitest-text);
+  background: var(--huitest-surface-subtle);
+}
+
+.app-account-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 3px 8px 3px 4px;
+  color: var(--huitest-text);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--huitest-radius-md);
+  cursor: pointer;
+}
+
+.app-account-trigger:hover,
+.app-account-trigger:focus-visible {
+  background: var(--huitest-surface-subtle);
+}
+
+.app-account-trigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--huitest-primary) 70%, white);
+  outline-offset: 2px;
+}
+
+.app-account-avatar {
+  background: var(--huitest-primary);
+}
+
+.app-content {
+  min-height: 0;
+  margin: 0;
+  padding: 24px;
+  overflow: auto;
+  background: var(--huitest-bg);
+}
+
+.app-content-workspace {
+  overflow: hidden;
+}
+
+.app-content-mobile {
+  min-width: 0;
+  padding: 16px;
+  overflow-x: hidden;
+}
+
+@media (max-width: 768px) {
+  .app-header {
+    padding: 0 16px;
+  }
+}

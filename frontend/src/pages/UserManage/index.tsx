@@ -11,6 +11,7 @@ import { getRoles } from '@/api/role';
 import PageHeader from '@/components/PageHeader';
 import DataTable from '@/components/DataTable';
 import ActionButtonGroup from '@/components/ActionButtonGroup';
+import { confirmDiscardChanges, useUnsavedChanges } from '@/components/Workspace/context';
 
 export default function UserManage() {
   const [data, setData] = useState<any[]>([]);
@@ -22,7 +23,9 @@ export default function UserManage() {
   const [selectedUser, setSelectedUser] = useState<any>(null);
   const [form] = Form.useForm();
   const [keyword, setKeyword] = useState('');
+  const [formDirty, setFormDirty] = useState(false);
   const { hasPermission } = useAuthStore();
+  useUnsavedChanges(modalVisible && formDirty);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -46,12 +49,14 @@ export default function UserManage() {
 
   const handleAdd = () => {
     setEditing(null);
+    setFormDirty(false);
     form.resetFields();
     setModalVisible(true);
   };
 
   const handleEdit = (record: any) => {
     setEditing(record);
+    setFormDirty(false);
     form.setFieldsValue({
       ...record,
       password: undefined,
@@ -87,10 +92,18 @@ export default function UserManage() {
         message.success('创建成功');
       }
       setModalVisible(false);
+      setFormDirty(false);
       fetchData();
     } catch (e: any) {
       message.error(e?.response?.data?.message || '操作失败');
     }
+  };
+
+  const requestCloseModal = async () => {
+    if (formDirty && !(await confirmDiscardChanges('当前用户信息将被清空。'))) return;
+    setModalVisible(false);
+    setFormDirty(false);
+    form.resetFields();
   };
 
   const columns = [
@@ -181,10 +194,10 @@ export default function UserManage() {
         title={editing ? '编辑用户' : '新建用户'}
         open={modalVisible}
         onOk={handleSubmit}
-        onCancel={() => setModalVisible(false)}
+        onCancel={requestCloseModal}
         destroyOnClose
       >
-        <Form form={form} layout="vertical">
+        <Form form={form} layout="vertical" onValuesChange={() => setFormDirty(true)}>
           <Form.Item
             name="username"
             label="用户名"

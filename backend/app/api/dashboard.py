@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any, Dict, List
 from fastapi import APIRouter, Depends
 from sqlalchemy import func
@@ -6,7 +6,18 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.core.dependencies import get_current_user
-from app.db.models import User, Document, ChatHistory, TestCaseOutline, TestCaseRuleTemplate, Category, TestCase
+from app.core.time import utc_now
+from app.db.models import (
+    User,
+    Document,
+    ChatHistory,
+    TestCaseOutline,
+    TestCaseRuleTemplate,
+    TestCaseSkill,
+    Category,
+    TestCase,
+    WikiPage,
+)
 
 router = APIRouter(prefix="/dashboard", tags=["系统看板"])
 
@@ -19,71 +30,89 @@ def _get_recent_7_days(db: Session, fields: List[str]) -> List[Dict[str, Any]]:
 
     Supported fields: chats, docs, testcases, adopted.
     """
-    today = datetime.utcnow().date()
+    today = utc_now().date()
     dates = [today - timedelta(days=i) for i in range(6, -1, -1)]
-    result = []
-    for d in dates:
-        start = datetime(d.year, d.month, d.day)
-        end = start + timedelta(days=1)
-        row: Dict[str, Any] = {"date": d.isoformat()}
-        if "chats" in fields:
-            row["chats"] = (
-                db.query(ChatHistory)
-                .filter(ChatHistory.created_at >= start)
-                .filter(ChatHistory.created_at < end)
-                .count()
-            )
-        if "docs" in fields:
-            row["docs"] = (
-                db.query(Document)
-                .filter(Document.created_at >= start)
-                .filter(Document.created_at < end)
-                .count()
-            )
-        if "testcases" in fields:
-            row["testcases"] = (
-                db.query(TestCaseOutline)
-                .filter(TestCaseOutline.created_at >= start)
-                .filter(TestCaseOutline.created_at < end)
-                .count()
-            )
-        if "adopted" in fields:
-            row["adopted"] = (
-                db.query(TestCase)
-                .filter(TestCase.created_at >= start)
-                .filter(TestCase.created_at < end)
-                .filter(TestCase.approval_status == "approved")
-                .count()
-            )
-        result.append(row)
-    return result
+    start = datetime(dates[0].year, dates[0].month, dates[0].day, tzinfo=UTC)
+    field_models = {
+        "chats": (ChatHistory, []),
+        "docs": (Document, []),
+        "testcases": (TestCase, []),
+        "adopted": (TestCase, [TestCase.approval_status == "approved"]),
+    }
+    counts: Dict[str, Dict[str, int]] = {}
+    for field in fields:
+        model, filters = field_models[field]
+        rows = (
+            db.query(func.date(model.created_at), func.count(model.id))
+            .filter(model.created_at >= start, *filters)
+            .group_by(func.date(model.created_at))
+            .all()
+        )
+        counts[field] = {str(day): int(count) for day, count in rows}
+    return [
+        {"date": day.isoformat(), **{field: counts[field].get(day.isoformat(), 0) for field in fields}}
+        for day in dates
+    ]
 
 
 def _get_rag_stats(db: Session, current_user: User) -> Dict[str, Any]:
     """RAG / knowledge-base stats."""
-    docs_total = db.query(Document).count()
-    docs_completed = db.query(Document).filter(Document.status == "completed").count()
+    docs_total, docs_completed = db.query(
+        func.count(Document.id),
+        func.count(Document.id).filter(Document.status == "completed"),
+    ).one()
     users_total = db.query(User).count()
     chats_total = db.query(ChatHistory).filter(ChatHistory.user_id == current_user.id).count()
+    categories_total = db.query(Category).count()
+    wiki_total = db.query(WikiPage).count()
 
     doc_category_counts = (
-        db.query(Category.name, func.count(Document.id))
+        db.query(
+            Category.id,
+            Category.name,
+            func.count(Document.id),
+            func.max(Document.created_at),
+        )
         .join(Document, Document.category_id == Category.id)
         .filter(Document.status == "completed")
-        .group_by(Category.name)
+        .group_by(Category.id, Category.name)
         .all()
     )
-    uncategorized = (
-        db.query(func.count(Document.id))
+    uncategorized_count, uncategorized_latest = (
+        db.query(func.count(Document.id), func.max(Document.created_at))
         .filter(Document.status == "completed")
         .filter(Document.category_id.is_(None))
-        .scalar()
+        .one()
     )
     doc_distribution = [
-        {"name": name, "count": count}
-        for name, count in doc_category_counts
-    ] + ([{"name": "未分类", "count": uncategorized}] if uncategorized else [])
-    doc_distribution.sort(key=lambda x: x["count"], reverse=True)
+        {"name": name, "count": int(count), "latest_created_at": latest_created_at}
+        for _, name, count, latest_created_at in doc_category_counts
+    ]
+    if uncategorized_count:
+        doc_distribution.append(
+            {
+                "name": "未分类",
+                "count": int(uncategorized_count),
+                "latest_created_at": uncategorized_latest,
+            }
+        )
+
+    doc_distribution.sort(
+        key=lambda item: (
+            item["latest_created_at"] is not None,
+            item["latest_created_at"],
+            item["count"],
+        ),
+        reverse=True,
+    )
+    if len(doc_distribution) > 8:
+        other_count = sum(item["count"] for item in doc_distribution[8:])
+        doc_distribution = doc_distribution[:8] + [{"name": "其他", "count": other_count}]
+    else:
+        doc_distribution = [
+            {"name": item["name"], "count": item["count"]}
+            for item in doc_distribution
+        ]
 
     recent_docs = (
         db.query(Document)
@@ -96,6 +125,8 @@ def _get_rag_stats(db: Session, current_user: User) -> Dict[str, Any]:
         "users": {"total": users_total},
         "documents": {"total": docs_total, "completed": docs_completed},
         "chats": {"total": chats_total},
+        "categories": {"total": categories_total},
+        "wiki": {"total": wiki_total},
         "doc_distribution": doc_distribution,
         "recent_docs": [
             {
@@ -111,8 +142,10 @@ def _get_rag_stats(db: Session, current_user: User) -> Dict[str, Any]:
 
 def _get_testcase_stats(db: Session) -> Dict[str, Any]:
     """Test-case / 慧测中心 stats."""
-    outlines_total = db.query(TestCaseOutline).count()
-    outlines_completed = db.query(TestCaseOutline).filter(TestCaseOutline.status == "completed").count()
+    outlines_total, outlines_completed = db.query(
+        func.count(TestCaseOutline.id),
+        func.count(TestCaseOutline.id).filter(TestCaseOutline.status == "completed"),
+    ).one()
 
     rules_total = (
         db.query(TestCaseRuleTemplate)
@@ -128,10 +161,26 @@ def _get_testcase_stats(db: Session) -> Dict[str, Any]:
         .limit(5)
         .all()
     )
+    skills_total = (
+        db.query(TestCaseSkill)
+        .filter(TestCaseSkill.is_active == True)
+        .filter(TestCaseSkill.visibility.in_(PUBLIC_VIS))
+        .count()
+    )
+    recent_skills = (
+        db.query(TestCaseSkill)
+        .filter(TestCaseSkill.is_active == True)
+        .filter(TestCaseSkill.visibility.in_(PUBLIC_VIS))
+        .order_by(TestCaseSkill.created_at.desc())
+        .limit(5)
+        .all()
+    )
 
-    tc_total = db.query(TestCase).count()
-    tc_approved = db.query(TestCase).filter(TestCase.approval_status == "approved").count()
-    tc_rejected = db.query(TestCase).filter(TestCase.approval_status == "rejected").count()
+    tc_total, tc_approved, tc_rejected = db.query(
+        func.count(TestCase.id),
+        func.count(TestCase.id).filter(TestCase.approval_status == "approved"),
+        func.count(TestCase.id).filter(TestCase.approval_status == "rejected"),
+    ).one()
     adoption_rate = round(tc_approved / (tc_approved + tc_rejected), 4) if (tc_approved + tc_rejected) else 0
 
     downloaded_outlines = (
@@ -178,6 +227,7 @@ def _get_testcase_stats(db: Session) -> Dict[str, Any]:
         "quality": quality,
         "scene_coverage": scene_coverage,
         "rules": {"public_total": rules_total},
+        "skills": {"public_total": skills_total},
         "recent_rules": [
             {
                 "id": r.id,
@@ -186,6 +236,16 @@ def _get_testcase_stats(db: Session) -> Dict[str, Any]:
                 "created_at": r.created_at.isoformat() if r.created_at else None,
             }
             for r in recent_rules
+        ],
+        "recent_skills": [
+            {
+                "id": skill.id,
+                "name": skill.name,
+                "category": skill.category,
+                "visibility": skill.visibility,
+                "created_at": skill.created_at.isoformat() if skill.created_at else None,
+            }
+            for skill in recent_skills
         ],
         "trend": trend,
     }

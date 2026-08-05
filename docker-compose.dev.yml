@@ -1,0 +1,26 @@
+services:
+  backend:
+    volumes:
+      - ./backend:/app
+      - ./.ai:/.ai:ro
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"]
+
+  worker-document-index:
+    volumes:
+      - ./backend:/app
+      - ./.ai:/.ai:ro
+
+  worker-document-wiki:
+    volumes:
+      - ./backend:/app
+      - ./.ai:/.ai:ro
+
+  worker-testcases:
+    volumes:
+      - ./backend:/app
+      - ./.ai:/.ai:ro
+
+  worker-auto-test:
+    volumes:
+      - ./backend:/app
+      - ./.ai:/.ai:ro

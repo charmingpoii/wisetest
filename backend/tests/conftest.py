@@ -24,6 +24,7 @@ os.environ.setdefault("LLM_GEN_TEMPERATURE", "0.0")
 os.environ.setdefault("LLM_TIMEOUT", "1")
 os.environ.setdefault("LLM_MAX_RETRIES", "0")
 os.environ.setdefault("MAX_UPLOAD_SIZE_MB", "5")
+os.environ.setdefault("BACKGROUND_JOBS_INLINE", "true")
 
 # Use a minimal rules file for tests if none is configured.
 _project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))

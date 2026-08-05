@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional, List, Any
+from typing import Optional, List, Any, Dict
 from pydantic import BaseModel, ConfigDict
 
 
@@ -16,6 +16,7 @@ class TestCaseOutlineCreate(TestCaseOutlineBase):
     use_rag: bool = False
     rule_template_id: Optional[int] = None
     skill_ids: Optional[List[int]] = None
+    skill_bindings: Optional[List[Dict[str, Any]]] = None
     experiment_id: Optional[str] = None
     generation_version: Optional[str] = None
 
@@ -24,8 +25,8 @@ class TestCaseOutlineOut(TestCaseOutlineBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    file_path: Optional[str] = None
-    result_file_path: Optional[str] = None
+    has_source_file: bool = False
+    has_result_file: bool = False
     content: Optional[str] = None
     supplement: Optional[str] = None
     status: str = "pending"
@@ -40,6 +41,7 @@ class TestCaseOutlineOut(TestCaseOutlineBase):
     use_rag: bool = False
     rule_template_id: Optional[int] = None
     skill_ids: Optional[List[int]] = None
+    skill_bindings: Optional[List[Dict[str, Any]]] = None
     experiment_id: Optional[str] = None
     generation_version: Optional[str] = None
     scenes: Optional[List[Any]] = None

@@ -1,27 +1,61 @@
-from pydantic_settings import BaseSettings
-from typing import List, Optional
+from typing import Any, List, Optional
+import json
 import os
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+DEFAULT_SECRET_KEY = "your-secret-key-change-in-production"
+DEFAULT_DATABASE_URL = "postgresql://postgres:postgres@localhost:5432/testknowledge"
+DEFAULT_LLM_API_KEY = "local-dev-placeholder-key"
+DEFAULT_INITIAL_ADMIN_PASSWORD = "change-this-before-production"
+DEFAULT_CORS_ORIGINS = ["http://localhost:5173", "http://localhost:3000"]
+PRODUCTION_ENVS = {"production", "prod"}
 
 
 class Settings(BaseSettings):
-    # App
-    APP_NAME: str = "SmartTestPlatform"
-    DEBUG: bool = False
-    SECRET_KEY: str = os.getenv("SECRET_KEY", "your-secret-key-change-in-production")
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 1 day
-
-    # Database
-    DATABASE_URL: str = os.getenv(
-        "DATABASE_URL",
-        "postgresql://postgres:postgres@localhost:5432/testknowledge"
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        case_sensitive=True,
+        extra="ignore",
     )
 
+    # App
+    APP_ENV: str = "development"
+    APP_NAME: str = "SmartTestPlatform"
+    DEBUG: bool = False
+    SECRET_KEY: str = os.getenv("SECRET_KEY", DEFAULT_SECRET_KEY)
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 1 day
+    AUTO_CREATE_DB: Optional[bool] = None
+    INITIAL_ADMIN_PASSWORD: Optional[str] = None
+
+    # Database
+    DATABASE_URL: str = os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+
     # CORS
-    CORS_ORIGINS: List[str] = ["http://localhost:5173", "http://localhost:3000"]
+    # Keep this source value non-complex so pydantic-settings 2.2.x does not
+    # JSON-decode it before the field validator can handle blank values.
+    CORS_ORIGINS: Any = DEFAULT_CORS_ORIGINS
+
+    # Generated Python is rendered and statically inspected, never executed by the platform.
+    AUTO_TEST_MAX_SPEC_SIZE: int = Field(default=2 * 1024 * 1024, gt=0)
+    AUTO_TEST_MAX_OPERATIONS: int = Field(default=100, gt=0)
+    AUTO_TEST_AI_BATCH_SIZE: int = Field(default=10, gt=0)
+    AUTO_TEST_MAX_VERSIONS: int = Field(default=5, gt=0)
+    BACKGROUND_JOBS_INLINE: bool = False
+    WORKER_HEARTBEAT_TIMEOUT_SECONDS: int = 30
+    FEATURE_PREVIEW_V2: bool = True
+    FEATURE_CONTENT_FEEDBACK: bool = True
+    FEATURE_WIKI_NOTES: bool = True
+    FEEDBACK_RANKING_EXPERIMENT_ENABLED: bool = False
+    FEEDBACK_RANKING_WEIGHT: float = 0.0
+    PREVIEW_TOKEN_EXPIRE_MINUTES: int = 15
+    PREVIEW_CONVERSION_TIMEOUT_SECONDS: int = int(os.getenv("PREVIEW_CONVERSION_TIMEOUT_SECONDS", "180"))
 
     # DeepSeek / Local LLM (OpenAI-compatible)
     LLM_BASE_URL: str = os.getenv("LLM_BASE_URL", "https://aicode.cscec.com/v1")
-    LLM_API_KEY: str = os.getenv("LLM_API_KEY", "sk-_tStrdsRz9vO0-Fnqq0eAw")
+    LLM_API_KEY: str = os.getenv("LLM_API_KEY", DEFAULT_LLM_API_KEY)
     LLM_MODEL: str = os.getenv("LLM_MODEL", "deepseek-v4-pro")
     LLM_TEMPERATURE: float = 0.7
     # 结构化生成（场景抽取、测试用例生成）使用更低温度，减少格式抖动和幻觉
@@ -84,14 +118,62 @@ class Settings(BaseSettings):
 
     # File Upload
     UPLOAD_DIR: str = os.getenv("UPLOAD_DIR", "./uploads")
+    STORAGE_BACKEND: str = os.getenv("STORAGE_BACKEND", "local")
+    S3_ENDPOINT_URL: Optional[str] = os.getenv("S3_ENDPOINT_URL")
+    S3_ACCESS_KEY: Optional[str] = os.getenv("S3_ACCESS_KEY")
+    S3_SECRET_KEY: Optional[str] = os.getenv("S3_SECRET_KEY")
+    S3_BUCKET: str = os.getenv("S3_BUCKET", "smarttest-documents")
+    S3_REGION: Optional[str] = os.getenv("S3_REGION")
     # 单位 MB，可通过 .env 的 MAX_UPLOAD_SIZE_MB 调整（需同步 nginx client_max_body_size）
     MAX_UPLOAD_SIZE_MB: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "5"))
     MAX_UPLOAD_SIZE: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "5")) * 1024 * 1024
-    ALLOWED_EXTENSIONS: List[str] = [".pdf", ".docx", ".doc", ".txt", ".md", ".markdown", ".xlsx", ".xls", ".xmind"]
+    ALLOWED_EXTENSIONS: List[str] = [".pdf", ".docx", ".doc", ".txt", ".md", ".markdown", ".xlsx", ".xls", ".xmind", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".mp3", ".wav", ".m4a", ".mp4", ".webm", ".mov"]
 
-    class Config:
-        env_file = ".env"
-        case_sensitive = True
+    @field_validator("AUTO_CREATE_DB", mode="before")
+    @classmethod
+    def normalize_auto_create_db(cls, value):
+        if value == "":
+            return None
+        return value
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def normalize_cors_origins(cls, value):
+        if isinstance(value, str):
+            if not value.strip():
+                return DEFAULT_CORS_ORIGINS.copy()
+            value = json.loads(value)
+        if not isinstance(value, list) or not all(isinstance(origin, str) for origin in value):
+            raise ValueError("CORS_ORIGINS must be a JSON array of strings")
+        return value
+
+    @model_validator(mode="after")
+    def validate_production_config(self):
+        if self.APP_ENV.lower() in PRODUCTION_ENVS:
+            missing = []
+            if not self.SECRET_KEY or self.SECRET_KEY == DEFAULT_SECRET_KEY:
+                missing.append("SECRET_KEY")
+            if (
+                not self.LLM_API_KEY
+                or self.LLM_API_KEY == DEFAULT_LLM_API_KEY
+                or self.LLM_API_KEY.startswith("sk-your-")
+            ):
+                missing.append("LLM_API_KEY")
+            if not self.DATABASE_URL or self.DATABASE_URL == DEFAULT_DATABASE_URL:
+                missing.append("DATABASE_URL")
+            if (
+                not self.INITIAL_ADMIN_PASSWORD
+                or self.INITIAL_ADMIN_PASSWORD in {"admin123", DEFAULT_INITIAL_ADMIN_PASSWORD}
+                or len(self.INITIAL_ADMIN_PASSWORD) < 12
+            ):
+                missing.append("INITIAL_ADMIN_PASSWORD")
+            if self.BACKGROUND_JOBS_INLINE:
+                missing.append("BACKGROUND_JOBS_INLINE=false")
+            if missing:
+                raise ValueError(
+                    f"Production config requires explicit safe values for: {', '.join(missing)}"
+                )
+        return self
 
 
 settings = Settings()

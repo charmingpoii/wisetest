@@ -1,0 +1,12 @@
+.git
+.pytest_cache
+.pytest_tmp_execution
+__pycache__
+*.pyc
+*.pyo
+*.log
+.env
+data
+uploads
+uploads-test
+tests

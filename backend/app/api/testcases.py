@@ -1,21 +1,24 @@
 import json
 import os
-from datetime import datetime
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, BackgroundTasks, Request
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Request
 from fastapi.responses import FileResponse
+from sqlalchemy import case, func
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.core.dependencies import get_current_user, check_permission
 from app.core.config import settings
+from app.core.files import resolve_managed_file
 from app.core.logging import LOGGER as logger
+from app.core.time import utc_now
+from app.core.uploads import save_managed_upload
 from app.db.models import User, TestCaseOutline, TestCase, TestCaseGenerationRun
-from app.services.llm_usage_service import get_outline_usage_summary
-from app.services.agentic_service import generate_test_cases_agentic, get_generation_run
+from app.services.llm_usage_service import get_outline_usage_summary, get_outlines_usage_summaries
+from app.services.job_service import cancel_testcase_generation, enqueue_job
+from app.services.agentic_service import get_generation_run
 from app.services.testcase_service import (
     parse_outline,
-    generate_test_cases_for_outline,
     read_excel_preview,
     _generate_test_case_with_retry,
     _validate_and_clean_cases,
@@ -26,32 +29,121 @@ from app.services.testcase_service import (
     _load_skills_content,
 )
 from app.services.audit_service import log_audit
+from app.services.skill_service import validate_skill_ids
+from app.services.rule_template_service import validate_rule_template_id
+from app.services.testcase_execution_config import normalize_bindings, normalize_rule_config
 from app.schemas.testcase import TestCaseOutlineOut, TestCaseOut
 from app.schemas.testcase import TestCaseList
 
 router = APIRouter(prefix="/testcases", tags=["测试用例管理"])
 
 
+def _parse_and_validate_skill_ids(
+    raw_skill_ids: Optional[str],
+    db: Session,
+    current_user: User,
+    *,
+    fallback: Optional[List[int]] = None,
+) -> Optional[List[int]]:
+    if raw_skill_ids is None:
+        candidate = fallback
+    else:
+        try:
+            candidate = json.loads(raw_skill_ids)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail="skill_ids 必须是 JSON 数组") from exc
+        if not isinstance(candidate, list):
+            raise HTTPException(status_code=400, detail="skill_ids 必须是 JSON 数组")
+
+    if candidate is None:
+        return None
+    try:
+        return validate_skill_ids(db, current_user, candidate)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _parse_and_validate_skill_bindings(
+    raw_bindings: Optional[str],
+    db: Session,
+    current_user: User,
+    *,
+    fallback_bindings=None,
+    fallback_skill_ids=None,
+    scene_count: Optional[int] = None,
+):
+    if raw_bindings is None:
+        raw = fallback_bindings
+    else:
+        try:
+            raw = json.loads(raw_bindings)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(status_code=400, detail="skill_bindings must be a JSON array") from exc
+    try:
+        bindings = normalize_bindings(raw, fallback_skill_ids, scene_count=scene_count)
+        validate_skill_ids(db, current_user, [item["skill_id"] for item in bindings])
+        return bindings
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _validate_rule_id(
+    template_id: Optional[int],
+    db: Session,
+    current_user: User,
+) -> Optional[int]:
+    try:
+        return validate_rule_template_id(
+            db,
+            current_user,
+            template_id,
+            purpose="testcase",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+def _sync_outline_completion_from_coverage(db: Session, outline: TestCaseOutline) -> int:
+    """Promote a repaired partial result once every outline scene has cases."""
+    total_scenes = len(outline.scenes or []) or (outline.total_scenes or 0)
+    generated_count = (
+        db.query(func.count(TestCase.id))
+        .filter(TestCase.outline_id == outline.id)
+        .scalar()
+    ) or 0
+    covered_scenes = (
+        db.query(func.count(func.distinct(TestCase.scene_index)))
+        .filter(
+            TestCase.outline_id == outline.id,
+            TestCase.scene_index.isnot(None),
+        )
+        .scalar()
+    ) or 0
+
+    outline.total_scenes = total_scenes
+    outline.generated_count = generated_count
+    if outline.status == "partial_failed" and total_scenes > 0 and covered_scenes >= total_scenes:
+        outline.status = "completed"
+        outline.processed_scenes = total_scenes
+        outline.error_message = None
+    return covered_scenes
+
+
 def _save_upload_file(upload_file) -> tuple:
     """Save uploaded file and return (filename, file_path, file_type)."""
-    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    ext = os.path.splitext(upload_file.filename)[1].lower()
-    if ext not in [".xmind", ".md", ".xlsx", ".xls"]:
-        raise ValueError(f"不支持的文件格式: {ext}，仅支持 xmind、md、xlsx、xls")
-
-    filename = f"outline_{upload_file.filename}"
-    file_path = os.path.join(settings.UPLOAD_DIR, filename)
-
-    with open(file_path, "wb") as f:
-        f.write(upload_file.file.read())
-
-    return filename, file_path, ext
+    original_name, _, file_path, _ = save_managed_upload(
+        upload_file.file,
+        upload_file.filename,
+        allowed_extensions={".xmind", ".md", ".xlsx", ".xls"},
+        max_size=settings.MAX_UPLOAD_SIZE,
+        prefix="outline_",
+    )
+    return original_name, file_path, os.path.splitext(original_name)[1].lower()
 
 
 @router.post("/outlines/create")
 async def create_outline(
     request: Request,
-    background_tasks: BackgroundTasks,
     title: str = Form(...),
     file: UploadFile = File(None),
     supplement: str = Form(None),
@@ -82,20 +174,13 @@ async def create_outline(
         except json.JSONDecodeError:
             pass
 
-    # 解析 skill_ids
-    parsed_skill_ids = None
-    if skill_ids:
-        try:
-            parsed_skill_ids = json.loads(skill_ids)
-            if not isinstance(parsed_skill_ids, list):
-                parsed_skill_ids = None
-        except json.JSONDecodeError:
-            pass
+    parsed_skill_ids = _parse_and_validate_skill_ids(skill_ids, db, current_user)
 
     # 确定使用的规则模板：传入优先级 > 用户默认 > None（系统默认）
     effective_template_id = rule_template_id
     if effective_template_id is None and current_user.default_rule_template_id:
         effective_template_id = current_user.default_rule_template_id
+    effective_template_id = _validate_rule_id(effective_template_id, db, current_user)
 
     file_path = None
     file_name = None
@@ -103,15 +188,15 @@ async def create_outline(
     content = ""
 
     if file:
-        print(f"[CREATE] received file: filename={file.filename}, size={file.size}, content_type={file.content_type}")
+        logger.info(f"[CREATE] received file: filename={file.filename}, size={file.size}, content_type={file.content_type}")
         try:
             file_name, file_path, file_type = _save_upload_file(file)
         except ValueError as e:
-            print(f"[CREATE] save failed: {e}")
+            logger.warning(f"[CREATE] save failed: {e}")
             raise HTTPException(status_code=400, detail=str(e))
         import os
         actual_size = os.path.getsize(file_path) if os.path.exists(file_path) else 0
-        print(f"[CREATE] saved to {file_path}, actual_size={actual_size}")
+        logger.info(f"[CREATE] saved to {file_path}, actual_size={actual_size}")
 
     try:
         scenes, content = parse_outline(file_path, file_type, supplement_text=supplement)
@@ -143,34 +228,17 @@ async def create_outline(
     # 提前提取标量值，避免闭包中访问已 detached 的 ORM 对象
     outline_id_for_task = outline.id
 
-    def _generate():
-        from app.db.session import SessionLocal
-        from sqlalchemy import update
-        new_db = SessionLocal()
-        try:
-            generate_test_cases_for_outline(
-                outline_id_for_task, scenes, new_db,
-                category_ids=parsed_category_ids,
-                rule_template_id=effective_template_id,
-                skill_ids=parsed_skill_ids,
-                experiment_id=experiment_id,
-                generation_version=generation_version,
-            )
-        except Exception as e:
-            print(f"[CREATE] background task failed: {e}")
-            try:
-                new_db.execute(
-                    update(TestCaseOutline)
-                    .where(TestCaseOutline.id == outline_id_for_task)
-                    .values(status="failed", error_message=f"生成失败: {str(e)}")
-                )
-                new_db.commit()
-            except Exception as inner:
-                print(f"[CREATE] failed to update error status: {inner}")
-        finally:
-            new_db.close()
-
-    background_tasks.add_task(_generate)
+    enqueue_job(
+        db,
+        "testcase.generate",
+        {
+            "outline_id": outline_id_for_task,
+            "rule_template_id": effective_template_id,
+            "skill_ids": parsed_skill_ids,
+        },
+        created_by=current_user.id,
+        dedupe_key=f"testcase.generate:{outline_id_for_task}",
+    )
 
     log_audit(
         db, current_user, "create", "testcase",
@@ -203,6 +271,7 @@ async def create_outline_agentic(
     category_ids: str = Form(None),
     rule_template_id: int = Form(None),
     skill_ids: str = Form(None),
+    skill_bindings: str = Form(None),
     experiment_id: str = Form(None),
     generation_version: str = Form(None),
     db: Session = Depends(get_db),
@@ -225,18 +294,15 @@ async def create_outline_agentic(
         except json.JSONDecodeError:
             pass
 
-    parsed_skill_ids = None
-    if skill_ids:
-        try:
-            parsed_skill_ids = json.loads(skill_ids)
-            if not isinstance(parsed_skill_ids, list):
-                parsed_skill_ids = None
-        except json.JSONDecodeError:
-            pass
+    parsed_skill_ids = _parse_and_validate_skill_ids(skill_ids, db, current_user)
+    parsed_bindings = _parse_and_validate_skill_bindings(
+        skill_bindings, db, current_user, fallback_skill_ids=parsed_skill_ids
+    )
 
     effective_template_id = rule_template_id
     if effective_template_id is None and current_user.default_rule_template_id:
         effective_template_id = current_user.default_rule_template_id
+    effective_template_id = _validate_rule_id(effective_template_id, db, current_user)
 
     file_path = None
     file_name = None
@@ -249,6 +315,14 @@ async def create_outline_agentic(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
+    parsed_scenes = []
+    if any(binding["scope"] == "manual" for binding in parsed_bindings):
+        try:
+            parsed_scenes, content = parse_outline(file_path, file_type, supplement_text=supplement)
+            parsed_bindings = normalize_bindings(parsed_bindings, scene_count=len(parsed_scenes))
+        except (ValueError, Exception) as exc:
+            raise HTTPException(status_code=400, detail=f"manual binding requires a parsed outline: {exc}") from exc
+
     outline = TestCaseOutline(
         title=title,
         file_name=file_name,
@@ -256,13 +330,14 @@ async def create_outline_agentic(
         content=content,
         supplement=supplement,
         status="pending",
-        total_scenes=0,
+        total_scenes=len(parsed_scenes),
         generated_count=0,
         category_ids=parsed_category_ids,
         use_rag=bool(parsed_category_ids),
         rule_template_id=effective_template_id,
         skill_ids=parsed_skill_ids,
-        scenes=[],
+        skill_bindings=parsed_bindings,
+        scenes=[s if isinstance(s, dict) else {"scene": str(s)} for s in parsed_scenes],
         experiment_id=experiment_id,
         generation_version=generation_version,
         created_by=current_user.id,
@@ -297,9 +372,10 @@ async def create_outline_agentic(
 def generate_agentic(
     request: Request,
     outline_id: int,
-    background_tasks: BackgroundTasks,
     rule_template_id: int = Form(None),
     skill_ids: str = Form(None),
+    skill_bindings: str = Form(None),
+    count_override: str = Form(None),
     max_review_rounds: int = Form(2),
     enable_planner: bool = Form(True),
     enable_reviewer: bool = Form(True),
@@ -311,23 +387,44 @@ def generate_agentic(
     if not outline:
         raise HTTPException(status_code=404, detail="大纲不存在")
 
-    parsed_skill_ids = None
-    if skill_ids:
+    parsed_skill_ids = _parse_and_validate_skill_ids(
+        skill_ids,
+        db,
+        current_user,
+        fallback=outline.skill_ids,
+    )
+    parsed_bindings = _parse_and_validate_skill_bindings(
+        skill_bindings,
+        db,
+        current_user,
+        fallback_bindings=outline.skill_bindings,
+        fallback_skill_ids=parsed_skill_ids,
+        scene_count=len(outline.scenes or []) or None,
+    )
+    parsed_count_override = None
+    if count_override:
         try:
-            parsed_skill_ids = json.loads(skill_ids)
-            if not isinstance(parsed_skill_ids, list):
-                parsed_skill_ids = None
-        except json.JSONDecodeError:
-            pass
+            parsed_count_override = json.loads(count_override)
+            normalize_rule_config({"count_policy": parsed_count_override})
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"count_override invalid: {exc}") from exc
 
     effective_template_id = rule_template_id or outline.rule_template_id
+    effective_template_id = _validate_rule_id(effective_template_id, db, current_user)
 
     # 标记为生成中
     from sqlalchemy import update
     db.execute(
         update(TestCaseOutline)
         .where(TestCaseOutline.id == outline_id)
-        .values(status="generating", error_message=None)
+        .values(
+            status="generating",
+            total_scenes=0,
+            processed_scenes=0,
+            generated_count=0,
+            result_file_path=None,
+            error_message=None,
+        )
     )
     db.commit()
 
@@ -343,40 +440,25 @@ def generate_agentic(
     outline_experiment_id = outline.experiment_id
     outline_generation_version = outline.generation_version
 
-    def _run():
-        from app.db.session import SessionLocal
-        new_db = SessionLocal()
-        logger.info(f"[GENERATE_AGENTIC] background task started: outline_id={outline_id_for_task}, run_id={run_id_for_task}")
-        try:
-            generate_test_cases_agentic(
-                outline_id=outline_id_for_task,
-                db=new_db,
-                run_id=run_id_for_task,
-                category_ids=outline_category_ids,
-                rule_template_id=effective_template_id,
-                skill_ids=parsed_skill_ids,
-                experiment_id=outline_experiment_id,
-                generation_version=outline_generation_version,
-                max_review_rounds=max_review_rounds,
-                enable_planner=enable_planner,
-                enable_reviewer=enable_reviewer,
-            )
-            logger.info(f"[GENERATE_AGENTIC] background task completed: outline_id={outline_id_for_task}, run_id={run_id_for_task}")
-        except Exception as e:
-            logger.error(f"[GENERATE_AGENTIC] background task failed: outline_id={outline_id_for_task}, run_id={run_id_for_task}, error: {e}")
-            try:
-                new_db.execute(
-                    update(TestCaseOutline)
-                    .where(TestCaseOutline.id == outline_id_for_task)
-                    .values(status="failed", error_message=f"Agent 生成失败: {str(e)}")
-                )
-                new_db.commit()
-            except Exception as inner:
-                logger.error(f"[GENERATE_AGENTIC] failed to update error status: outline_id={outline_id_for_task}, error: {inner}")
-        finally:
-            new_db.close()
-
-    background_tasks.add_task(_run)
+    enqueue_job(
+        db,
+        "testcase.agentic",
+        {
+            "outline_id": outline_id_for_task,
+            "run_id": run_id_for_task,
+            "category_ids": outline_category_ids,
+            "rule_template_id": effective_template_id,
+            "skill_ids": parsed_skill_ids,
+            "skill_bindings": parsed_bindings,
+            "count_override": parsed_count_override,
+            "experiment_id": outline_experiment_id,
+            "generation_version": outline_generation_version,
+            "max_review_rounds": max_review_rounds,
+            "enable_planner": enable_planner,
+            "enable_reviewer": enable_reviewer,
+        },
+        created_by=current_user.id,
+    )
 
     log_audit(
         db, current_user, "update", "testcase",
@@ -386,6 +468,8 @@ def generate_agentic(
             "operation": "generate_agentic",
             "rule_template_id": effective_template_id,
             "skill_ids": parsed_skill_ids,
+            "skill_bindings": parsed_bindings,
+            "count_override": parsed_count_override,
             "run_id": run_id_for_task,
         },
         request=request,
@@ -422,12 +506,42 @@ def get_generation_run_detail(
                 "review_round": run.review_round,
             },
             "generated_count": run.generated_count,
+            "plan_summary": run.plan_summary,
+            "review_summary": run.review_summary,
+            "effective_config": run.effective_config,
+            "scene_skill_snapshots": run.scene_skill_snapshots,
+            "count_diagnostics": run.count_diagnostics,
             "logs": run.agent_logs or [],
             "error_message": run.error_message,
             "created_at": run.created_at.isoformat() if run.created_at else None,
             "updated_at": run.updated_at.isoformat() if run.updated_at else None,
         },
     }
+
+
+@router.post("/generation-runs/{run_id}/cancel")
+def cancel_generation_run(
+    request: Request,
+    run_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("testcase:create")),
+):
+    run = get_generation_run(db, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Generation run not found")
+    outline = db.query(TestCaseOutline).filter(TestCaseOutline.id == run.outline_id).first()
+    if outline and not (current_user.is_superuser or outline.created_by == current_user.id):
+        raise HTTPException(status_code=403, detail="Only the creator may cancel this generation run")
+    if not cancel_testcase_generation(db, run_id):
+        raise HTTPException(status_code=409, detail="Generation run is not active")
+    log_audit(
+        db, current_user, "update", "testcase",
+        resource_id=run.outline_id,
+        resource_name=outline.title if outline else str(run.outline_id),
+        detail={"operation": "cancel_generation", "run_id": run_id},
+        request=request,
+    )
+    return {"code": 200, "message": "Generation cancellation requested"}
 
 
 @router.get("/outlines")
@@ -477,11 +591,13 @@ def get_outlines(
         )
         latest_run_map = {oid: rid for oid, rid in latest_run_rows}
 
+    usage_map = get_outlines_usage_summaries(db, outline_ids)
+
     def _dump(o):
         d = TestCaseOutlineOut.model_validate(o).model_dump()
         d["covered_scenes"] = coverage_map.get(o.id, 0)
         d["latest_run_id"] = latest_run_map.get(o.id)
-        usage = get_outline_usage_summary(db, o.id)
+        usage = usage_map.get(o.id, {"total_tokens": 0, "cost_usd": 0})
         d["llm_tokens"] = usage["total_tokens"]
         d["llm_cost_usd"] = usage["cost_usd"]
         return d
@@ -571,7 +687,6 @@ def delete_outline(
 def regenerate_outline(
     request: Request,
     outline_id: int,
-    background_tasks: BackgroundTasks,
     rule_template_id: int = Form(None),
     skill_ids: str = Form(None),
     db: Session = Depends(get_db),
@@ -581,6 +696,9 @@ def regenerate_outline(
     outline = db.query(TestCaseOutline).filter(TestCaseOutline.id == outline_id).first()
     if not outline:
         raise HTTPException(status_code=404, detail="大纲不存在")
+
+    effective_template_id = rule_template_id or outline.rule_template_id
+    effective_template_id = _validate_rule_id(effective_template_id, db, current_user)
 
     # 文件模式下检查原始文件是否存在；纯文字模式无需检查
     if outline.file_path and not os.path.exists(outline.file_path):
@@ -594,28 +712,28 @@ def regenerate_outline(
             pass
 
     # 如果传了新的模板 ID，更新 outline 记录
-    effective_template_id = rule_template_id or outline.rule_template_id
     if rule_template_id is not None:
-        outline.rule_template_id = rule_template_id
+        outline.rule_template_id = effective_template_id
 
     # 解析并更新 skill_ids
-    parsed_skill_ids = outline.skill_ids
+    parsed_skill_ids = _parse_and_validate_skill_ids(
+        skill_ids,
+        db,
+        current_user,
+        fallback=outline.skill_ids,
+    )
     if skill_ids is not None:
-        try:
-            parsed_skill_ids = json.loads(skill_ids)
-            if not isinstance(parsed_skill_ids, list):
-                parsed_skill_ids = []
-            outline.skill_ids = parsed_skill_ids
-        except json.JSONDecodeError:
-            parsed_skill_ids = outline.skill_ids
+        outline.skill_ids = parsed_skill_ids
 
     ext = os.path.splitext(outline.file_name)[1].lower() if outline.file_name else None
 
     # 仅文字模式下，如果 supplement 为空，尝试回退到 content
     supplement_text = outline.supplement or outline.content
-    print(f"[REGENERATE] outline_id={outline_id}, file_path={outline.file_path}, "
-          f"supplement={'有值' if outline.supplement else '空'}, content={'有值' if outline.content else '空'}, "
-          f"最终使用={'有值' if supplement_text else '空'}, template_id={effective_template_id}")
+    logger.info(
+        f"[REGENERATE] outline_id={outline_id}, file_path={outline.file_path}, "
+        f"has_supplement={bool(outline.supplement)}, has_content={bool(outline.content)}, "
+        f"uses_text={bool(supplement_text)}, template_id={effective_template_id}"
+    )
 
     try:
         scenes, _ = parse_outline(outline.file_path, ext, supplement_text=supplement_text)
@@ -634,32 +752,17 @@ def regenerate_outline(
     outline_id_for_task = outline.id
     outline_category_ids = outline.category_ids
 
-    def _generate():
-        from app.db.session import SessionLocal
-        from sqlalchemy import update
-        new_db = SessionLocal()
-        try:
-            generate_test_cases_for_outline(
-                outline_id_for_task, scenes, new_db,
-                category_ids=outline_category_ids,
-                rule_template_id=effective_template_id,
-                skill_ids=parsed_skill_ids,
-            )
-        except Exception as e:
-            print(f"[REGENERATE] background task failed: {e}")
-            try:
-                new_db.execute(
-                    update(TestCaseOutline)
-                    .where(TestCaseOutline.id == outline_id_for_task)
-                    .values(status="failed", error_message=f"生成失败: {str(e)}")
-                )
-                new_db.commit()
-            except Exception as inner:
-                print(f"[REGENERATE] failed to update error status: {inner}")
-        finally:
-            new_db.close()
-
-    background_tasks.add_task(_generate)
+    enqueue_job(
+        db,
+        "testcase.generate",
+        {
+            "outline_id": outline_id_for_task,
+            "rule_template_id": effective_template_id,
+            "skill_ids": parsed_skill_ids,
+        },
+        created_by=current_user.id,
+        dedupe_key=f"testcase.generate:{outline_id_for_task}",
+    )
 
     log_audit(
         db, current_user, "update", "testcase",
@@ -717,8 +820,12 @@ def download_outline(
     outline.download_count = (outline.download_count or 0) + 1
     db.commit()
 
+    try:
+        safe_path = resolve_managed_file(rebuilt, [settings.UPLOAD_DIR])
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Generated file is unavailable")
     return FileResponse(
-        rebuilt,
+        safe_path,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         filename=f"{outline.title}_测试用例.xlsx",
     )
@@ -735,6 +842,24 @@ def get_outline_scenes(
     if not outline:
         raise HTTPException(status_code=404, detail="大纲不存在")
     scenes = outline.scenes or []
+    stats_by_scene = {
+        scene_index: {
+            "case_count": case_count,
+            "approved_count": approved_count or 0,
+            "rejected_count": rejected_count or 0,
+        }
+        for scene_index, case_count, approved_count, rejected_count in (
+            db.query(
+                TestCase.scene_index,
+                func.count(TestCase.id),
+                func.sum(case((TestCase.approval_status == "approved", 1), else_=0)),
+                func.sum(case((TestCase.approval_status == "rejected", 1), else_=0)),
+            )
+            .filter(TestCase.outline_id == outline_id, TestCase.scene_index.isnot(None))
+            .group_by(TestCase.scene_index)
+            .all()
+        )
+    }
     return {
         "code": 200,
         "data": [
@@ -743,6 +868,10 @@ def get_outline_scenes(
                 "scene": s.get("scene", "") if isinstance(s, dict) else str(s),
                 "requirement": s.get("requirement", "") if isinstance(s, dict) else "",
                 "iteration_version": s.get("iteration_version", "") if isinstance(s, dict) else "",
+                **stats_by_scene.get(
+                    i,
+                    {"case_count": 0, "approved_count": 0, "rejected_count": 0},
+                ),
             }
             for i, s in enumerate(scenes)
         ],
@@ -808,6 +937,9 @@ def match_test_case(
         case.scene_index = scene_index
         case.match_status = "matched"
         case.matched_by = "manual"
+        db.flush()
+        if outline:
+            _sync_outline_completion_from_coverage(db, outline)
     db.commit()
 
     log_audit(
@@ -903,9 +1035,22 @@ def finish_outline_review(
     if not outline:
         raise HTTPException(status_code=404, detail="大纲不存在")
 
+    if approval_status == "approved":
+        covered_scenes = _sync_outline_completion_from_coverage(db, outline)
+        total_scenes = len(outline.scenes or []) or (outline.total_scenes or 0)
+        uncovered_scenes = max(0, total_scenes - covered_scenes)
+        if uncovered_scenes:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"仍有 {uncovered_scenes} 个测试点未覆盖，"
+                    "请补齐用例后再通过审批"
+                ),
+            )
+
     outline.approval_status = approval_status
     outline.reviewed_by = current_user.id
-    outline.reviewed_at = datetime.utcnow()
+    outline.reviewed_at = utc_now()
     db.commit()
 
     log_audit(
@@ -947,6 +1092,13 @@ def regenerate_test_case(
             iteration_version = s.get("iteration_version")
 
     supplement = (outline.supplement or outline.content) if outline else None
+
+    if outline:
+        try:
+            validate_skill_ids(db, current_user, outline.skill_ids)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _validate_rule_id(outline.rule_template_id, db, current_user)
 
     try:
         results = _generate_test_case_with_retry(
@@ -1018,6 +1170,12 @@ def regenerate_scene_cases(
     iteration_version = s.get("iteration_version") if isinstance(s, dict) else None
     supplement = outline.supplement or outline.content
 
+    try:
+        validate_skill_ids(db, current_user, outline.skill_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _validate_rule_id(outline.rule_template_id, db, current_user)
+
     # 加载规则模板和技能内容
     rules_content = _load_test_case_rules(template_id=outline.rule_template_id, db=db)
     skills_content = _load_skills_content(skill_ids=outline.skill_ids, db=db)
@@ -1079,6 +1237,8 @@ def regenerate_scene_cases(
         )
         db.add(tc)
         created += 1
+    db.flush()
+    _sync_outline_completion_from_coverage(db, outline)
     db.commit()
 
     log_audit(
@@ -1089,4 +1249,3 @@ def regenerate_scene_cases(
         request=request,
     )
     return {"code": 200, "message": f"已重新生成 {created} 条用例", "data": {"count": created}}
-

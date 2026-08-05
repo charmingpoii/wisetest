@@ -51,6 +51,45 @@ class FormatterAgent(BaseAgent):
             return state
 
         state.final_cases = all_cases
+        retained_case_ids = {id(case) for case in all_cases}
+        for scene_index, review in state.reviews.items():
+            missing_after_dedup = []
+            checks = review.coverage_checks + review.methodology_checks + review.skill_checks
+            for check in checks:
+                if not check.covered:
+                    continue
+                evidence_retained = any(
+                    0 <= case_index < len(state.cases.get(scene_index, []))
+                    and id(state.cases[scene_index][case_index]) in retained_case_ids
+                    for case_index in check.evidence_case_indices
+                )
+                if not evidence_retained:
+                    missing_after_dedup.append(f"{check.item_type}:{check.item_id}")
+            if missing_after_dedup:
+                review.passed = False
+                review.missing_required_items = list(dict.fromkeys(
+                    review.missing_required_items + missing_after_dedup
+                ))
+
+        actual_by_scene = {
+            scene_index: sum(1 for case in all_cases if case.get("scene_index") == scene_index)
+            for scene_index in range(len(state.scenes))
+        }
+        post_format_count_gaps = [
+            {
+                "scene_index": scene_index,
+                "type": "post_format_count",
+                "target": plan.target_count,
+                "actual": actual_by_scene.get(scene_index, 0),
+            }
+            for scene_index, plan in state.plan.items()
+            if plan.target_count is not None and actual_by_scene.get(scene_index, 0) < plan.target_count
+        ]
+        state.count_diagnostics["actual_total"] = len(all_cases)
+        state.count_diagnostics["missing_items"] = [
+            item for item in state.count_diagnostics.get("missing_items", [])
+            if item.get("type") != "post_format_count"
+        ] + post_format_count_gaps
 
         # 持久化到数据库
         db = self.db
@@ -62,20 +101,55 @@ class FormatterAgent(BaseAgent):
             self._persist_cases(state, db)
             excel_path = _build_excel(all_cases)
             state.excel_path = excel_path
+            covered_scene_indices = {
+                case.get("scene_index")
+                for case in all_cases
+                if isinstance(case, dict) and isinstance(case.get("scene_index"), int)
+            }
+            missing_scene_indices = [
+                scene_index
+                for scene_index in range(len(state.scenes))
+                if scene_index not in covered_scene_indices
+            ]
+            failed_reviews = [
+                review
+                for review in state.reviews.values()
+                if not review.passed or review.missing_required_items
+            ]
+            if missing_scene_indices or failed_reviews or post_format_count_gaps or state.status == "partial_failed":
+                final_status = "partial_failed"
+                reasons = []
+                if missing_scene_indices:
+                    reasons.append(f"{len(missing_scene_indices)} 个测试点未覆盖")
+                if failed_reviews:
+                    gap_count = sum(len(review.missing_required_items) for review in failed_reviews)
+                    reasons.append(f"{len(failed_reviews)} 个场景未通过评审，{gap_count} 个必选约束缺少证据")
+                if post_format_count_gaps:
+                    reasons.append(f"{len(post_format_count_gaps)} 个场景在去重后低于规划数量")
+                if not reasons:
+                    reasons.append(state.error_message or "部分必测项未覆盖")
+                state.error_message = "；".join(reasons) + "，已保留已生成结果"
+            else:
+                final_status = "completed"
+                state.error_message = None
             _update_outline(
                 db,
                 state.outline_id,
                 result_file_path=excel_path,
-                status="completed",
+                status=final_status,
                 generated_count=len(all_cases),
                 error_message=state.error_message,
             )
-            state.status = "completed"
+            state.status = final_status
             state.add_log(
                 self.name,
                 "completed",
                 f"persisted {len(all_cases)} case(s), excel={excel_path}",
-                meta={"case_count": len(all_cases), "excel_path": excel_path},
+                meta={
+                    "case_count": len(all_cases),
+                    "excel_path": excel_path,
+                    "failed_review_scenes": len(failed_reviews),
+                },
             )
         except Exception as e:
             state.status = "failed"

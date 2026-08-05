@@ -1,13 +1,16 @@
 import os
-import shutil
+import json
+from io import BytesIO
+from pathlib import Path
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Request
 from fastapi.responses import PlainTextResponse
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.core.dependencies import get_current_user, check_permission, get_user_permissions
+from app.core.dependencies import get_current_user, check_permission
 from app.core.config import settings
+from app.core.uploads import save_managed_upload
 from app.db.models import User, TestCaseRuleTemplate
 from app.schemas.rule_template import (
     RuleTemplateOut,
@@ -16,37 +19,37 @@ from app.schemas.rule_template import (
     RuleTemplateList,
     SetDefaultTemplateRequest,
 )
-from app.services.rule_template_service import validate_rule_template_content, check_template_size
+from app.services.rule_template_service import (
+    VALID_RULE_VISIBILITIES,
+    apply_rule_visibility_scope,
+    can_access_rule_template,
+    can_maintain_rule_template,
+    can_manage_system_templates,
+    check_template_size,
+    validate_rule_template_content,
+)
 from app.services.audit_service import log_audit
+from app.services.content_audit import content_change_detail
+from app.services.testcase_execution_config import execution_config_from_content, normalize_rule_config
 
 router = APIRouter(prefix="/rule-templates", tags=["规则模板管理"])
 
 
 ALLOWED_TEMPLATE_EXTENSIONS = {".md", ".markdown"}
 MAX_TEMPLATE_SIZE = 5 * 1024 * 1024  # 5MB
+VALID_PURPOSES = {"testcase", "api_automation", "both"}
 
 
 def _save_template_file(upload_file: UploadFile) -> tuple:
     """保存上传的规则模板文件，返回 (original_name, file_path, file_size)。"""
-    ext = os.path.splitext(upload_file.filename)[1].lower()
-    if ext not in ALLOWED_TEMPLATE_EXTENSIONS:
-        raise ValueError(f"仅支持 Markdown 格式: {ext}")
-
-    upload_file.file.seek(0, 2)
-    size = upload_file.file.tell()
-    upload_file.file.seek(0)
-
-    if size > MAX_TEMPLATE_SIZE:
-        raise ValueError("模板文件大小不能超过 5MB")
-
-    os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
-    filename = f"rule_template_{os.urandom(4).hex()}_{upload_file.filename}"
-    file_path = os.path.join(settings.UPLOAD_DIR, filename)
-
-    with open(file_path, "wb") as f:
-        shutil.copyfileobj(upload_file.file, f)
-
-    return upload_file.filename, file_path, size
+    original_name, _, file_path, size = save_managed_upload(
+        upload_file.file,
+        upload_file.filename,
+        allowed_extensions=ALLOWED_TEMPLATE_EXTENSIONS,
+        max_size=MAX_TEMPLATE_SIZE,
+        prefix="rule_template_",
+    )
+    return original_name, file_path, size
 
 
 def _read_and_validate_template(file_path: str) -> str:
@@ -68,51 +71,81 @@ def _read_and_validate_template(file_path: str) -> str:
     return content
 
 
-def _can_access_template(template: TestCaseRuleTemplate, current_user: User) -> bool:
-    """判断当前用户是否有权访问该模板。"""
-    if template.visibility == "private" and template.created_by != current_user.id and not current_user.is_superuser:
-        return False
-    return True
+def _validate_template_content(content: str) -> str:
+    is_valid, error_msg = validate_rule_template_content(content)
+    if not is_valid:
+        raise ValueError(f"模板格式校验失败: {error_msg}")
+    size_ok, size_msg = check_template_size(content)
+    if not size_ok:
+        raise ValueError(size_msg)
+    return content
 
 
-def _can_manage_system_templates(db: Session, current_user: User) -> bool:
-    """判断当前用户是否有权管理系统模板。"""
-    if current_user.is_superuser:
-        return True
-    perms = get_user_permissions(db, current_user.id)
-    return any(p.code == "rule_template:manage_system" for p in perms)
+def _save_template_content(name: str, content: str) -> tuple[str, str, int]:
+    validated = _validate_template_content(content)
+    original_name, _, file_path, size = save_managed_upload(
+        BytesIO(validated.encode("utf-8")),
+        f"{name}.md",
+        allowed_extensions=ALLOWED_TEMPLATE_EXTENSIONS,
+        max_size=50 * 1024,
+        prefix="rule_template_",
+    )
+    return original_name, file_path, size
+
+
+def _remove_file_quietly(file_path: Optional[str]) -> None:
+    if not file_path:
+        return
+    try:
+        candidate = Path(file_path).resolve()
+        upload_root = Path(settings.UPLOAD_DIR).resolve()
+        if candidate == upload_root or upload_root not in candidate.parents:
+            return
+        candidate.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 @router.post("")
-def create_template(
+async def create_template(
     request: Request,
     name: str = Form(..., min_length=1, max_length=255),
     description: Optional[str] = Form(None),
     visibility: str = Form("private"),
-    file: UploadFile = File(...),
+    purpose: str = Form("testcase"),
+    file: Optional[UploadFile] = File(None),
+    content: Optional[str] = Form(None),
+    execution_config: Optional[str] = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(check_permission("testcase:create")),
 ):
     """上传并创建规则模板。"""
-    if visibility not in ("private", "public", "system"):
+    if visibility not in VALID_RULE_VISIBILITIES:
         raise HTTPException(status_code=400, detail="visibility 只能是 private、public 或 system")
+    if purpose not in VALID_PURPOSES:
+        raise HTTPException(status_code=400, detail="purpose 只能是 testcase、api_automation 或 both")
+    raw_form = await request.form()
+    content_supplied = "content" in raw_form
+    if int(file is not None) + int(content_supplied) != 1:
+        raise HTTPException(status_code=400, detail="file 与 content 必须且只能提供一种")
 
     # 只有具备 manage_system 权限的用户能创建系统级模板
-    if visibility == "system" and not _can_manage_system_templates(db, current_user):
+    if visibility == "system" and not can_manage_system_templates(db, current_user):
         raise HTTPException(status_code=403, detail="无权创建系统级模板")
 
     try:
-        original_name, file_path, size = _save_template_file(file)
+        if file is not None:
+            original_name, file_path, size = _save_template_file(file)
+            template_content = _read_and_validate_template(file_path)
+        else:
+            raw_content = raw_form.get("content")
+            template_content = str(raw_content) if raw_content is not None else ""
+            original_name, file_path, size = _save_template_content(name, template_content)
+        frontmatter_config, _ = execution_config_from_content(template_content, "rule")
+        parsed_config = normalize_rule_config(json.loads(execution_config)) if execution_config else frontmatter_config
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
-    try:
-        content = _read_and_validate_template(file_path)
-    except ValueError as e:
-        try:
-            os.remove(file_path)
-        except Exception:
-            pass
+        if "file_path" in locals():
+            _remove_file_quietly(file_path)
         raise HTTPException(status_code=400, detail=str(e))
 
     template = TestCaseRuleTemplate(
@@ -121,20 +154,31 @@ def create_template(
         file_name=original_name,
         file_path=file_path,
         file_size=size,
-        content=content,
+        content=template_content,
+        execution_config=parsed_config,
+        config_version=1,
         visibility=visibility,
+        purpose=purpose,
         created_by=current_user.id,
         is_active=True,
     )
     db.add(template)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        _remove_file_quietly(file_path)
+        raise
     db.refresh(template)
 
     log_audit(
         db, current_user, "create", "rule_template",
         resource_id=template.id,
         resource_name=template.name,
-        detail={"visibility": template.visibility},
+        detail={
+            "visibility": template.visibility,
+            "content_change": content_change_detail(None, template.content),
+        },
         request=request,
     )
 
@@ -148,6 +192,7 @@ def create_template(
 @router.get("")
 def list_templates(
     scope: str = Query("all"),
+    purpose: Optional[str] = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -162,33 +207,14 @@ def list_templates(
     - public: 所有公开模板（含 system 和 public）
     """
     query = db.query(TestCaseRuleTemplate).filter(TestCaseRuleTemplate.is_active == True)
+    if purpose:
+        if purpose not in VALID_PURPOSES:
+            raise HTTPException(status_code=400, detail="purpose 参数无效")
+        query = query.filter(TestCaseRuleTemplate.purpose.in_([purpose, "both"]))
 
-    can_manage_system = _can_manage_system_templates(db, current_user)
-
-    if scope == "system":
-        if not can_manage_system:
-            return {"code": 200, "data": {"total": 0, "items": []}}
-        query = query.filter(TestCaseRuleTemplate.visibility == "system")
-    elif scope == "personal":
-        query = query.filter(TestCaseRuleTemplate.created_by == current_user.id)
-    elif scope == "public":
-        # public 范围包含有权限者可见的 system + 所有 public
-        if can_manage_system:
-            query = query.filter(TestCaseRuleTemplate.visibility.in_(["system", "public"]))
-        else:
-            query = query.filter(TestCaseRuleTemplate.visibility == "public")
-    else:  # all
-        if can_manage_system:
-            query = query.filter(
-                (TestCaseRuleTemplate.visibility == "system")
-                | (TestCaseRuleTemplate.visibility == "public")
-                | (TestCaseRuleTemplate.created_by == current_user.id)
-            )
-        else:
-            query = query.filter(
-                (TestCaseRuleTemplate.visibility == "public")
-                | (TestCaseRuleTemplate.created_by == current_user.id)
-            )
+    if scope not in {"all", "system", "personal", "public"}:
+        raise HTTPException(status_code=400, detail="scope 只能是 all、system、personal 或 public")
+    query = apply_rule_visibility_scope(query, current_user, scope)
 
     total = query.count()
     items = query.order_by(TestCaseRuleTemplate.created_at.desc()).offset(skip).limit(limit).all()
@@ -235,10 +261,7 @@ def get_template(
     if not template:
         raise HTTPException(status_code=404, detail="模板不存在")
 
-    if template.visibility == "system" and not _can_manage_system_templates(db, current_user):
-        raise HTTPException(status_code=403, detail="无权查看该系统模板")
-
-    if not _can_access_template(template, current_user):
+    if not can_access_rule_template(template, current_user):
         raise HTTPException(status_code=403, detail="无权查看该模板")
 
     return {
@@ -248,13 +271,16 @@ def get_template(
 
 
 @router.put("/{template_id}")
-def update_template(
+async def update_template(
     request: Request,
     template_id: int,
     name: Optional[str] = Form(None),
     description: Optional[str] = Form(None),
     visibility: Optional[str] = Form(None),
+    purpose: Optional[str] = Form(None),
     file: Optional[UploadFile] = File(None),
+    content: Optional[str] = Form(None),
+    execution_config: Optional[str] = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(check_permission("testcase:update")),
 ):
@@ -265,62 +291,96 @@ def update_template(
     ).first()
     if not template:
         raise HTTPException(status_code=404, detail="模板不存在")
-
-    if template.visibility == "system" and not _can_manage_system_templates(db, current_user):
-        raise HTTPException(status_code=403, detail="无权修改该系统模板")
-
-    if template.created_by != current_user.id and not _can_manage_system_templates(db, current_user):
+    if template.is_builtin:
+        raise HTTPException(status_code=403, detail="系统内置规则不可修改，请复制后编辑")
+    if not can_maintain_rule_template(db, template, current_user):
         raise HTTPException(status_code=403, detail="无权修改该模板")
+    if purpose is not None and purpose not in VALID_PURPOSES:
+        raise HTTPException(status_code=400, detail="purpose 只能是 testcase、api_automation 或 both")
 
-    before = {"name": template.name, "description": template.description, "visibility": template.visibility}
+    raw_form = await request.form()
+    content_supplied = "content" in raw_form
+    if file is not None and content_supplied:
+        raise HTTPException(status_code=400, detail="file 与 content 最多提供一种")
+    before_content = template.content
+    before = {
+        "name": template.name,
+        "description": template.description,
+        "visibility": template.visibility,
+        "purpose": template.purpose,
+    }
+    old_file_path = template.file_path
+    new_file_path: Optional[str] = None
 
     if name is not None:
         template.name = name
-    if description is not None:
-        template.description = description
+    if "description" in raw_form:
+        raw_description = raw_form.get("description")
+        template.description = str(raw_description) if raw_description is not None else ""
     if visibility is not None:
-        if visibility not in ("private", "public", "system"):
+        if visibility not in VALID_RULE_VISIBILITIES:
             raise HTTPException(status_code=400, detail="visibility 只能是 private、public 或 system")
-        if visibility == "system" and not _can_manage_system_templates(db, current_user):
+        if visibility == "system" and not can_manage_system_templates(db, current_user):
             raise HTTPException(status_code=403, detail="无权将模板设为系统级")
         template.visibility = visibility
+    if purpose is not None:
+        template.purpose = purpose
 
-    if file:
+    parsed_config = None
+    if file is not None or content_supplied:
         try:
-            original_name, file_path, size = _save_template_file(file)
+            if file is not None:
+                original_name, new_file_path, size = _save_template_file(file)
+                template_content = _read_and_validate_template(new_file_path)
+            else:
+                raw_content = raw_form.get("content")
+                template_content = str(raw_content) if raw_content is not None else ""
+                original_name, new_file_path, size = _save_template_content(template.name, template_content)
         except ValueError as e:
+            db.rollback()
+            _remove_file_quietly(new_file_path)
             raise HTTPException(status_code=400, detail=str(e))
-
-        try:
-            content = _read_and_validate_template(file_path)
-        except ValueError as e:
-            try:
-                os.remove(file_path)
-            except Exception:
-                pass
-            raise HTTPException(status_code=400, detail=str(e))
-
-        # 删除旧文件
-        if template.file_path and os.path.exists(template.file_path):
-            try:
-                os.remove(template.file_path)
-            except Exception:
-                pass
 
         template.file_name = original_name
-        template.file_path = file_path
+        template.file_path = new_file_path
         template.file_size = size
-        template.content = content
+        template.content = template_content
+        parsed_config, _ = execution_config_from_content(template_content, "rule")
+    if execution_config is not None:
+        try:
+            parsed_config = normalize_rule_config(json.loads(execution_config))
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"execution_config invalid: {exc}") from exc
+    if parsed_config is not None:
+        template.execution_config = parsed_config
+        template.config_version = 1
 
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        _remove_file_quietly(new_file_path)
+        raise
+
+    if new_file_path and old_file_path != new_file_path:
+        _remove_file_quietly(old_file_path)
     db.refresh(template)
 
-    after = {"name": template.name, "description": template.description, "visibility": template.visibility}
+    after = {
+        "name": template.name,
+        "description": template.description,
+        "visibility": template.visibility,
+        "purpose": template.purpose,
+    }
     log_audit(
         db, current_user, "update", "rule_template",
         resource_id=template.id,
         resource_name=template.name,
-        detail={"before": before, "after": after},
+        detail={
+            "before": before,
+            "after": after,
+            "content_change": content_change_detail(before_content, template.content),
+        },
         request=request,
     )
 
@@ -345,11 +405,9 @@ def delete_template(
     ).first()
     if not template:
         raise HTTPException(status_code=404, detail="模板不存在")
-
-    if template.visibility == "system" and not _can_manage_system_templates(db, current_user):
-        raise HTTPException(status_code=403, detail="无权删除该系统模板")
-
-    if template.created_by != current_user.id and not _can_manage_system_templates(db, current_user):
+    if template.is_builtin:
+        raise HTTPException(status_code=403, detail="系统内置规则不可删除，请复制后编辑")
+    if not can_maintain_rule_template(db, template, current_user):
         raise HTTPException(status_code=403, detail="无权删除该模板")
 
     template.is_active = False
@@ -380,10 +438,8 @@ def set_default_template(
         ).first()
         if not template:
             raise HTTPException(status_code=404, detail="模板不存在")
-        if template.visibility == "private" and template.created_by != current_user.id:
-            raise HTTPException(status_code=403, detail="不能将他人的私有模板设为默认")
-        if template.visibility == "system" and not _can_manage_system_templates(db, current_user):
-            raise HTTPException(status_code=403, detail="不能将系统模板设为默认")
+        if not can_access_rule_template(template, current_user):
+            raise HTTPException(status_code=403, detail="无权使用所选规则模板")
 
     current_user.default_rule_template_id = req.template_id
     db.commit()
@@ -404,6 +460,8 @@ def get_my_default_template(
         TestCaseRuleTemplate.is_active == True,
     ).first()
     if not template:
+        return {"code": 200, "data": None}
+    if not can_access_rule_template(template, current_user):
         return {"code": 200, "data": None}
 
     return {

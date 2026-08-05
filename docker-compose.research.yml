@@ -1,0 +1,33 @@
+services:
+  backend:
+    build:
+      args:
+        INSTALL_ML_RERANKER: "true"
+    environment:
+      RETRIEVAL_STRATEGY: dense_rerank
+      RERANKER_TYPE: cross_encoder
+      HF_HOME: /app/data/huggingface
+
+  worker-document-index:
+    environment:
+      RETRIEVAL_STRATEGY: dense_rerank
+      RERANKER_TYPE: cross_encoder
+      HF_HOME: /app/data/huggingface
+
+  worker-document-wiki:
+    environment:
+      RETRIEVAL_STRATEGY: dense_rerank
+      RERANKER_TYPE: cross_encoder
+      HF_HOME: /app/data/huggingface
+
+  worker-testcases:
+    environment:
+      RETRIEVAL_STRATEGY: dense_rerank
+      RERANKER_TYPE: cross_encoder
+      HF_HOME: /app/data/huggingface
+
+  worker-auto-test:
+    environment:
+      RETRIEVAL_STRATEGY: dense_rerank
+      RERANKER_TYPE: cross_encoder
+      HF_HOME: /app/data/huggingface

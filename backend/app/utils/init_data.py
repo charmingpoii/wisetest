@@ -1,8 +1,12 @@
 from app.core.security import get_password_hash
 from app.core.config import settings
+from app.core.logging import LOGGER as logger
 from app.db.models import User, Role, Permission, RolePermission, Menu, Category, TestCaseRuleTemplate, TestCaseSkill
 from app.core.constants import DefaultRole, PermissionAction
+from pathlib import Path
+
 from app.services.rule_template_service import validate_rule_template_content
+from app.services.testcase_execution_config import execution_config_from_content
 
 
 def _init_system_rule_template(db):
@@ -12,24 +16,31 @@ def _init_system_rule_template(db):
         with open(rules_path, "r", encoding="utf-8") as f:
             content = f.read()
     except Exception as e:
-        print(f"[INIT] Failed to load system rule template from {rules_path}: {e}")
+        logger.warning(f"[INIT] Failed to load system rule template from {rules_path}: {e}")
         return
 
     is_valid, error_msg = validate_rule_template_content(content)
     if not is_valid:
-        print(f"[INIT] System rule template validation failed: {error_msg}")
+        logger.warning(f"[INIT] System rule template validation failed: {error_msg}")
+        return
+    try:
+        execution_config, _ = execution_config_from_content(content, "rule")
+    except ValueError as exc:
+        logger.warning(f"[INIT] System rule execution config validation failed: {exc}")
         return
 
-    existing = db.query(TestCaseRuleTemplate).filter(
-        TestCaseRuleTemplate.visibility == "system"
-    ).first()
+    existing = db.query(TestCaseRuleTemplate).filter(TestCaseRuleTemplate.is_builtin == True).first()
 
     if existing:
         existing.name = "系统默认规则"
         existing.description = "系统内置默认规则模板"
         existing.content = content
+        existing.execution_config = execution_config
+        existing.config_version = execution_config["version"]
         existing.file_size = len(content.encode("utf-8"))
         existing.is_active = True
+        existing.purpose = "both"
+        existing.visibility = "system"
     else:
         template = TestCaseRuleTemplate(
             name="系统默认规则",
@@ -38,14 +49,18 @@ def _init_system_rule_template(db):
             file_path=rules_path,
             file_size=len(content.encode("utf-8")),
             content=content,
+            execution_config=execution_config,
+            config_version=execution_config["version"],
             visibility="system",
+            purpose="both",
+            is_builtin=True,
             created_by=None,
             is_active=True,
         )
         db.add(template)
 
     db.commit()
-    print(f"[INIT] System rule template initialized/updated from {rules_path}")
+    logger.info(f"[INIT] System rule template initialized/updated from {rules_path}")
 
 
 def _init_system_skills(db):
@@ -53,6 +68,7 @@ def _init_system_skills(db):
     system_skills = [
         {
             "name": "通用测试技能",
+            "purpose": "both",
             "category": "general",
             "description": "强化 Happy Path、Negative Path、Edge Cases 的识别与覆盖",
             "content": """## 通用测试技能
@@ -69,6 +85,7 @@ def _init_system_skills(db):
         },
         {
             "name": "接口测试技能",
+            "purpose": "both",
             "category": "api",
             "description": "针对 REST/GraphQL/RPC 接口生成更完整的接口测试用例",
             "content": """## 接口测试技能
@@ -86,6 +103,7 @@ def _init_system_skills(db):
         },
         {
             "name": "UI 测试技能",
+            "purpose": "testcase",
             "category": "ui",
             "description": "针对 Web 前端页面生成更完整的 UI 交互测试用例",
             "content": """## UI 测试技能
@@ -102,6 +120,7 @@ def _init_system_skills(db):
         },
         {
             "name": "权限安全测试技能",
+            "purpose": "both",
             "category": "security",
             "description": "针对权限控制和安全性生成更完整的测试用例",
             "content": """## 权限安全测试技能
@@ -118,29 +137,61 @@ def _init_system_skills(db):
         },
     ]
 
+    skill_template_root = Path(settings.PROJECT_ROOT) / ".ai" / "skills" / "test-case"
+    template_names = {
+        "general": "general.md",
+        "api": "api.md",
+        "ui": "ui.md",
+        "security": "security.md",
+    }
+    file_backed_skills = []
     for skill_data in system_skills:
+        template_path = skill_template_root / template_names[skill_data["category"]]
+        try:
+            content = template_path.read_text(encoding="utf-8")
+            execution_config, _ = execution_config_from_content(content, "skill")
+        except (OSError, ValueError) as exc:
+            logger.warning(f"[INIT] Failed to load system skill template {template_path}: {exc}")
+            continue
+        file_backed_skills.append({
+            **skill_data,
+            "content": content,
+            "execution_config": execution_config,
+            "config_version": execution_config["version"],
+        })
+
+    for skill_data in file_backed_skills:
         existing = db.query(TestCaseSkill).filter(
             TestCaseSkill.name == skill_data["name"],
-            TestCaseSkill.is_system == True,
+            TestCaseSkill.is_builtin == True,
         ).first()
         if existing:
             existing.description = skill_data["description"]
             existing.content = skill_data["content"]
+            existing.execution_config = skill_data["execution_config"]
+            existing.config_version = skill_data["config_version"]
             existing.category = skill_data["category"]
             existing.is_active = True
+            existing.visibility = "system"
+            existing.purpose = skill_data["purpose"]
         else:
             skill = TestCaseSkill(
                 name=skill_data["name"],
                 description=skill_data["description"],
                 category=skill_data["category"],
                 content=skill_data["content"],
+                execution_config=skill_data["execution_config"],
+                config_version=skill_data["config_version"],
                 is_active=True,
                 is_system=True,
+                is_builtin=True,
+                visibility="system",
+                purpose=skill_data["purpose"],
                 created_by=None,
             )
             db.add(skill)
     db.commit()
-    print(f"[INIT] {len(system_skills)} system test case skill(s) initialized/updated")
+    logger.info(f"[INIT] {len(file_backed_skills)} system test case skill(s) initialized/updated")
 
 
 def seed_data(db):
@@ -224,13 +275,17 @@ def seed_data(db):
                     ],
                 },
                 {
-                    "name": "Wiki 知识库",
+                    "name": "Wiki",
                     "path": "/knowledge/wiki",
                     "component": "Wiki",
                     "icon": "ReadOutlined",
                     "sort_order": 5,
                     "permissions": [
                         ("document:view", "查看 Wiki", PermissionAction.VIEW),
+                        ("wiki:feedback:create", "创建 Wiki 评价", PermissionAction.CREATE),
+                        ("wiki:feedback:manage", "管理 Wiki 评价", PermissionAction.UPDATE),
+                        ("wiki:note:create", "创建 Wiki 笔记", PermissionAction.CREATE),
+                        ("wiki:note:manage", "管理 Wiki 笔记", PermissionAction.UPDATE),
                     ],
                 },
             ],
@@ -280,6 +335,7 @@ def seed_data(db):
                         ("testcase:create", "创建测试技能", PermissionAction.CREATE),
                         ("testcase:update", "更新测试技能", PermissionAction.UPDATE),
                         ("testcase:delete", "删除测试技能", PermissionAction.DELETE),
+                        ("skill:manage_system", "管理系统技能", PermissionAction.UPDATE),
                     ],
                 },
             ],
@@ -335,15 +391,17 @@ def seed_data(db):
             "sort_order": 5,
             "children": [
                 {
-                    "name": "测试报告",
-                    "path": "/auto-test/reports",
+                    "name": "接口测试脚本",
+                    "path": "/auto-test/projects",
                     "component": "AutoTestManage",
                     "icon": "FileTextOutlined",
                     "sort_order": 1,
                     "permissions": [
-                        ("auto_test:view", "查看测试报告", PermissionAction.VIEW),
-                        ("auto_test:execute", "执行自动化测试", PermissionAction.CREATE),
-                        ("auto_test:delete", "删除测试报告", PermissionAction.DELETE),
+                        ("auto_test:view", "查看脚本项目", PermissionAction.VIEW),
+                        ("auto_test:create", "创建脚本项目", PermissionAction.CREATE),
+                        ("auto_test:generate", "生成接口测试脚本", PermissionAction.CREATE),
+                        ("auto_test:export", "导出接口测试脚本", PermissionAction.EXPORT),
+                        ("auto_test:delete", "删除脚本项目", PermissionAction.DELETE),
                     ],
                 },
             ],
@@ -353,9 +411,16 @@ def seed_data(db):
     def create_menu_and_perms(parent_id, menu_list):
         for m in menu_list:
             # Check existing
-            existing = db.query(Menu).filter(Menu.path == m.get("path"), Menu.name == m["name"]).first()
+            existing = db.query(Menu).filter(Menu.path == m.get("path")).first() if m.get("path") else None
             if existing:
                 menu = existing
+                menu.name = m["name"]
+                menu.component = m.get("component")
+                menu.icon = m.get("icon")
+                menu.parent_id = parent_id
+                menu.sort_order = m.get("sort_order", 0)
+                menu.is_visible = True
+                db.commit()
             else:
                 menu = Menu(
                     name=m["name"],
@@ -390,6 +455,15 @@ def seed_data(db):
                 create_menu_and_perms(menu.id, m["children"])
 
     create_menu_and_perms(None, menus_data)
+
+    obsolete_menu = db.query(Menu).filter(Menu.path == "/auto-test/reports").first()
+    if obsolete_menu:
+        db.delete(obsolete_menu)
+        db.commit()
+    obsolete_permission = db.query(Permission).filter(Permission.code == "auto_test:execute").first()
+    if obsolete_permission:
+        db.delete(obsolete_permission)
+        db.commit()
 
     # 2.5 Remove old submenu that was moved to top-level
     old_menu = db.query(Menu).filter(Menu.path == "/knowledge/testcases", Menu.name == "测试用例生成").first()
@@ -436,7 +510,10 @@ def seed_data(db):
     # User gets view + chat only
     user_role = role_map.get(DefaultRole.USER)
     if user_role:
-        user_codes = {"dashboard:view", "document:view", "knowledge:view", "knowledge:chat"}
+        user_codes = {
+            "dashboard:view", "document:view", "knowledge:view", "knowledge:chat",
+            "wiki:feedback:create", "wiki:note:create",
+        }
         user_perm_ids = [p.id for p in all_perms if p.code in user_codes]
         existing = {rp.permission_id for rp in db.query(RolePermission).filter(RolePermission.role_id == user_role.id).all()}
         for pid in user_perm_ids:
@@ -452,11 +529,12 @@ def seed_data(db):
 
     # 5. Create super admin user
     if not db.query(User).filter(User.username == "admin").first():
+        initial_password = settings.INITIAL_ADMIN_PASSWORD or "admin123"
         admin_user = User(
             username="admin",
             email="admin@example.com",
             full_name="超级管理员",
-            hashed_password=get_password_hash("admin123"),
+            hashed_password=get_password_hash(initial_password),
             role_id=super_admin.id if super_admin else None,
             is_active=True,
             is_superuser=True,

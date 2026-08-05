@@ -5,16 +5,59 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
+from app.core.time import utc_now
+from app.services.scene_conditions import ConditionFact
+
+
+class PlanConstraint(BaseModel):
+    """Machine-readable scene constraint consumed by downstream agents."""
+
+    item_type: str  # coverage / methodology / skill
+    item_id: str
+    required: bool = True
+    priority: int = 0
+    source_type: str  # rule / skill
+    source_id: Optional[str] = None
+    apply_when: str = "always"
+    params: Dict[str, Any] = Field(default_factory=dict)
+    matched: bool = True
+    matched_by: str = "rule"
+    evidence: str = "always"
+
+
+class RetrievalPlan(BaseModel):
+    """The actual, bounded retrieval request for a scene."""
+
+    enabled: bool = False
+    top_k: Optional[int] = None
+    query_terms: List[str] = Field(default_factory=list)
+
 
 class ScenePlan(BaseModel):
     """PlannerAgent 为单个场景制定的生成策略。"""
 
     scene_index: int
+    base_count: Optional[int] = None
     target_count: Optional[int] = None
+    max_count: Optional[int] = None
+    constraints: List[PlanConstraint] = Field(default_factory=list)
+    condition_facts: List[ConditionFact] = Field(default_factory=list)
+    retrieval_plan: RetrievalPlan = Field(default_factory=RetrievalPlan)
     coverage_dimensions: List[str] = Field(default_factory=list)
-    need_retrieval: bool = True
+    need_retrieval: bool = False
     priority_distribution: Dict[str, int] = Field(default_factory=dict)
     reasoning: Optional[str] = None
+    methodology_checks: List[str] = Field(default_factory=list)
+    skill_checks: List[str] = Field(default_factory=list)
+    diagnostics: List[str] = Field(default_factory=list)
+
+
+class CoverageCheck(BaseModel):
+    item_type: str
+    item_id: str
+    covered: bool
+    evidence_case_indices: List[int] = Field(default_factory=list)
+    reason: Optional[str] = None
 
 
 class ReviewIssue(BaseModel):
@@ -33,6 +76,12 @@ class ReviewReport(BaseModel):
     passed: bool
     issues: List[ReviewIssue] = Field(default_factory=list)
     suggestions: Optional[str] = None
+    methodology_checks: List[CoverageCheck] = Field(default_factory=list)
+    coverage_checks: List[CoverageCheck] = Field(default_factory=list)
+    skill_checks: List[CoverageCheck] = Field(default_factory=list)
+    missing_required_items: List[str] = Field(default_factory=list)
+    replace_case_indices: List[int] = Field(default_factory=list)
+    additional_count: int = 0
 
 
 class ScenePlanOutput(BaseModel):
@@ -82,6 +131,8 @@ class TestCaseGenerationState(BaseModel):
     category_ids: Optional[List[int]] = None
     rule_template_id: Optional[int] = None
     skill_ids: Optional[List[int]] = None
+    skill_bindings: List[Dict[str, Any]] = Field(default_factory=list)
+    count_override: Optional[Dict[str, Any]] = None
     experiment_id: Optional[str] = None
     generation_version: Optional[str] = None
 
@@ -94,7 +145,13 @@ class TestCaseGenerationState(BaseModel):
     plan: Dict[int, ScenePlan] = Field(default_factory=dict)
     knowledge: Dict[int, Optional[str]] = Field(default_factory=dict)
     cases: Dict[int, List[Dict[str, Any]]] = Field(default_factory=dict)
+    processed_scene_indices: set[int] = Field(default_factory=set)
     reviews: Dict[int, ReviewReport] = Field(default_factory=dict)
+    effective_rule_config: Dict[str, Any] = Field(default_factory=dict)
+    effective_scene_skills: Dict[int, Dict[str, Any]] = Field(default_factory=dict)
+    skill_snapshots: List[Dict[str, Any]] = Field(default_factory=list)
+    count_diagnostics: Dict[str, Any] = Field(default_factory=dict)
+    review_round: int = 0
 
     # ===== 最终结果 =====
     final_cases: List[Dict[str, Any]] = Field(default_factory=list)
@@ -117,7 +174,7 @@ class TestCaseGenerationState(BaseModel):
         """追加一条 Agent 轨迹日志。"""
         self.logs.append(
             AgentLog(
-                timestamp=datetime.utcnow(),
+                timestamp=utc_now(),
                 agent=agent,
                 event=event,
                 message=message,

@@ -12,6 +12,7 @@ import { useRagChatStore } from '@/stores/ragChatStore';
 import ReactMarkdown from 'react-markdown';
 import dayjs from 'dayjs';
 import PageHeader from '@/components/PageHeader';
+import EvaluationPanel from '@/components/EvaluationPanel';
 
 const { Text } = Typography;
 
@@ -19,7 +20,7 @@ interface HistorySession {
   session_id: string;
   title: string;
   last_time: string;
-  messages: { question: string; answer: string; sources?: any[]; created_at: string }[];
+  messages: { question: string; answer: string; sources?: any[]; created_at: string; chat_history_id?: number }[];
 }
 
 export default function RAGChat() {
@@ -65,6 +66,7 @@ export default function RAGChat() {
           answer: item.answer,
           sources: item.sources,
           created_at: item.created_at,
+          chat_history_id: item.chat_history_id || item.id,
         });
       });
       // Sort sessions by last_time desc
@@ -89,7 +91,7 @@ export default function RAGChat() {
     const s = sessions.find((x) => x.session_id === sid);
     if (!s) return;
     store.setSessionId(sid);
-    const msgs: { id: string; role: 'user' | 'assistant'; content: string; sources?: any[] }[] = [];
+    const msgs: { id: string; role: 'user' | 'assistant'; content: string; sources?: any[]; chat_history_id?: number }[] = [];
     // messages are stored desc from API, reverse to show chronologically
     const sorted = [...s.messages].sort(
       (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
@@ -105,6 +107,7 @@ export default function RAGChat() {
         role: 'assistant',
         content: m.answer,
         sources: m.sources,
+        chat_history_id: m.chat_history_id,
       });
     });
     store.setMessages(msgs);
@@ -134,6 +137,7 @@ export default function RAGChat() {
         role: 'assistant' as const,
         content: res.answer,
         sources: res.sources || [],
+        chat_history_id: res.chat_history_id,
       };
       store.setMessages([...store.messages, assistantMsg]);
     } catch (e: any) {
@@ -329,6 +333,11 @@ export default function RAGChat() {
                             </Tag>
                           ))}
                         </Space>
+                      </div>
+                    )}
+                    {msg.role === 'assistant' && msg.chat_history_id && (
+                      <div style={{ marginTop: 10 }}>
+                        <EvaluationPanel compact targetType="chat_history" targetKey={String(msg.chat_history_id)} title="回答评价" />
                       </div>
                     )}
                   </div>

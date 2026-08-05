@@ -1,0 +1,2 @@
+# Optional local cross-encoder reranker. This pulls in PyTorch and greatly increases image size.
+sentence-transformers>=3.0.0

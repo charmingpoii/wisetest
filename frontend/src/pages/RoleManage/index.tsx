@@ -14,6 +14,7 @@ import PageHeader from '@/components/PageHeader';
 import DataTable from '@/components/DataTable';
 import ActionButtonGroup from '@/components/ActionButtonGroup';
 import StatusTag from '@/components/StatusTag';
+import { confirmDiscardChanges, useUnsavedChanges } from '@/components/Workspace/context';
 
 const systemMapping: Record<string, { text: string; color: string }> = {
   true: { text: '系统', color: 'processing' },
@@ -29,7 +30,10 @@ export default function RoleManage() {
   const [assigningRole, setAssigningRole] = useState<any>(null);
   const [form] = Form.useForm();
   const [selectedPermIds, setSelectedPermIds] = useState<(number | string)[]>([]);
+  const [roleFormDirty, setRoleFormDirty] = useState(false);
+  const [permissionDirty, setPermissionDirty] = useState(false);
   const { hasPermission } = useAuthStore();
+  useUnsavedChanges((modalVisible && roleFormDirty) || (permModalVisible && permissionDirty));
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -53,12 +57,14 @@ export default function RoleManage() {
 
   const handleAdd = () => {
     setEditing(null);
+    setRoleFormDirty(false);
     form.resetFields();
     setModalVisible(true);
   };
 
   const handleEdit = (record: any) => {
     setEditing(record);
+    setRoleFormDirty(false);
     form.setFieldsValue({
       name: record.name,
       description: record.description,
@@ -87,6 +93,7 @@ export default function RoleManage() {
         message.success('创建成功');
       }
       setModalVisible(false);
+      setRoleFormDirty(false);
       fetchData();
     } catch (e: any) {
       message.error(e?.response?.data?.message || '操作失败');
@@ -95,6 +102,7 @@ export default function RoleManage() {
 
   const handleAssignPermissions = (role: any) => {
     setAssigningRole(role);
+    setPermissionDirty(false);
     setSelectedPermIds(role.permissions?.map((p: any) => p.id) || []);
     setPermModalVisible(true);
   };
@@ -107,10 +115,24 @@ export default function RoleManage() {
       await assignRolePermissions(assigningRole.id, { permission_ids: permissionIds });
       message.success('权限分配成功');
       setPermModalVisible(false);
+      setPermissionDirty(false);
       fetchData();
     } catch {
       message.error('权限分配失败');
     }
+  };
+
+  const requestCloseRoleModal = async () => {
+    if (roleFormDirty && !(await confirmDiscardChanges('当前角色信息将被清空。'))) return;
+    setModalVisible(false);
+    setRoleFormDirty(false);
+    form.resetFields();
+  };
+
+  const requestClosePermissionModal = async () => {
+    if (permissionDirty && !(await confirmDiscardChanges('当前权限调整将被清空。'))) return;
+    setPermModalVisible(false);
+    setPermissionDirty(false);
   };
 
   const permTreeData = (() => {
@@ -207,8 +229,8 @@ export default function RoleManage() {
 
       <DataTable rowKey="id" columns={columns} dataSource={data} loading={loading} />
 
-      <Modal title={editing ? '编辑角色' : '新建角色'} open={modalVisible} onOk={handleSubmit} onCancel={() => setModalVisible(false)}>
-        <Form form={form} layout="vertical">
+      <Modal title={editing ? '编辑角色' : '新建角色'} open={modalVisible} onOk={handleSubmit} onCancel={requestCloseRoleModal}>
+        <Form form={form} layout="vertical" onValuesChange={() => setRoleFormDirty(true)}>
           <Form.Item name="name" label="角色名" rules={[{ required: true }]} >
             <Input disabled={editing?.is_system} />
           </Form.Item>
@@ -222,7 +244,7 @@ export default function RoleManage() {
         title={`为 "${assigningRole?.name}" 分配权限`}
         open={permModalVisible}
         onOk={handleSavePermissions}
-        onCancel={() => setPermModalVisible(false)}
+        onCancel={requestClosePermissionModal}
         width={700}
       >
         <Tree
@@ -231,6 +253,7 @@ export default function RoleManage() {
           checkedKeys={selectedPermIds}
           onCheck={(checked) => {
             setSelectedPermIds(checked as (number | string)[]);
+            setPermissionDirty(true);
           }}
           defaultExpandAll
         />

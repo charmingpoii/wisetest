@@ -1,0 +1,38 @@
+.stat-card.ant-card {
+  height: 100%;
+  border-color: var(--huitest-border);
+  box-shadow: none;
+}
+
+.stat-card-layout {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.stat-card-icon {
+  display: grid;
+  flex: 0 0 42px;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--huitest-radius-md);
+  font-size: 20px;
+}
+
+.stat-card-copy {
+  min-width: 0;
+}
+
+.stat-card-label.ant-typography {
+  font-size: 13px;
+}
+
+.stat-card-value {
+  margin-top: 2px;
+  color: var(--huitest-text);
+  font-size: 26px;
+  font-weight: 680;
+  line-height: 1.25;
+  letter-spacing: 0;
+}

@@ -15,7 +15,11 @@ from app.core.config import settings
 from app.db.models import TestCaseOutline, TestCase, Category, Document
 from app.db.session import SessionLocal
 from app.schemas.testcase import SceneExtractOutput, TestCaseGenerateOutput
-from app.services.llm_usage_service import record_llm_usage
+from app.services.llm_usage_service import (
+    record_llm_usage,
+    record_outline_llm_usage,
+    unwrap_structured_response,
+)
 from app.services.rag_service import rag_service
 
 
@@ -131,7 +135,10 @@ def _parse_xmind_hierarchy(file_path: str) -> List[SceneInfo]:
     return scenes_with_meta
 
 
-def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
+def _extract_scenes_from_text(
+    content: Optional[str],
+    outline_id: Optional[int] = None,
+) -> List[SceneInfo]:
     """通过 LLM 从纯文本内容中提取测试场景列表。"""
     if not content or not content.strip():
         return []
@@ -168,19 +175,30 @@ def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
 
     start = time.perf_counter()
     response = None
+    usage_response = None
     parse_error = None
 
     # 优先使用结构化输出，失败时回退到传统 JSON 解析
     try:
-        structured_llm = rag_service.get_structured_llm(SceneExtractOutput)
+        structured_llm = rag_service.get_structured_llm(SceneExtractOutput, include_raw=True)
         response = structured_llm.invoke(messages)
-        parsed = response
+        parsed, usage_response = unwrap_structured_response(response)
+        if outline_id is not None:
+            record_outline_llm_usage(
+                outline_id, None, "parser.structured_json", usage_response,
+                int((time.perf_counter() - start) * 1000),
+            )
         scenes = [s.model_dump() for s in parsed.scenes] if parsed and parsed.scenes else []
         logger.info(f"[PARSE] structured output parsed scenes count={len(scenes)}")
         if scenes:
             return _normalize_scenes(scenes)
     except Exception as e:
         parse_error = e
+        if outline_id is not None:
+            record_outline_llm_usage(
+                outline_id, None, "parser.structured_json", usage_response or response,
+                int((time.perf_counter() - start) * 1000), error=e,
+            )
         logger.info(f"[PARSE] structured output failed, fallback to raw JSON parsing: {type(e).__name__}: {e}")
 
     try:
@@ -188,21 +206,31 @@ def _extract_scenes_from_text(content: Optional[str]) -> List[SceneInfo]:
         result_text = response.content
     except Exception as e:
         latency_ms = int((time.perf_counter() - start) * 1000)
-        with contextlib.closing(SessionLocal()) as usage_db:
-            record_llm_usage(
-                usage_db, outline_id=None, scene_index=None, request_type="parse",
-                response=response, latency_ms=latency_ms, error=e,
+        if outline_id is not None:
+            record_outline_llm_usage(
+                outline_id, None, "parser.raw_json", response, latency_ms, error=e,
             )
+        else:
+            with contextlib.closing(SessionLocal()) as usage_db:
+                record_llm_usage(
+                    usage_db, outline_id=None, scene_index=None, request_type="parse",
+                    response=response, latency_ms=latency_ms, error=e,
+                )
         logger.info(f"[PARSE] LLM invoke failed: {type(e).__name__}: {e}")
         raise ValueError(f"LLM 调用失败: {e}") from e
     logger.info(f"[PARSE] LLM raw response (first 500 chars): {result_text[:500]}")
 
     latency_ms = int((time.perf_counter() - start) * 1000)
-    with contextlib.closing(SessionLocal()) as usage_db:
-        record_llm_usage(
-            usage_db, outline_id=None, scene_index=None, request_type="parse",
-            response=response, latency_ms=latency_ms, error=parse_error,
+    if outline_id is not None:
+        record_outline_llm_usage(
+            outline_id, None, "parser.raw_json", response, latency_ms,
         )
+    else:
+        with contextlib.closing(SessionLocal()) as usage_db:
+            record_llm_usage(
+                usage_db, outline_id=None, scene_index=None, request_type="parse",
+                response=response, latency_ms=latency_ms,
+            )
 
     # 去掉 markdown 代码块标记
     cleaned = re.sub(r'```json\s*|\s*```', '', result_text).strip()
@@ -249,7 +277,12 @@ def _normalize_scenes(scenes: List[Any]) -> List[SceneInfo]:
     return scenes_with_meta
 
 
-def parse_outline(file_path: Optional[str], file_type: Optional[str], supplement_text: Optional[str] = None) -> tuple[List[SceneInfo], str]:
+def parse_outline(
+    file_path: Optional[str],
+    file_type: Optional[str],
+    supplement_text: Optional[str] = None,
+    outline_id: Optional[int] = None,
+) -> tuple[List[SceneInfo], str]:
     """解析测试大纲，返回 (测试场景列表, 原始内容).
     支持三种模式：
     - 仅文件：file_path 有值，supplement_text 为空
@@ -258,7 +291,7 @@ def parse_outline(file_path: Optional[str], file_type: Optional[str], supplement
     """
     # 仅文字模式：直接用 supplement_text 提取场景
     if not file_path and supplement_text:
-        scenes = _extract_scenes_from_text(supplement_text)
+        scenes = _extract_scenes_from_text(supplement_text, outline_id=outline_id)
         # LLM 未提取出场景时，按段落/行做兜底拆分，保证纯文字模式仍可生成
         if not scenes:
             logger.warning(f"[PARSE] text-only LLM returned empty scenes, fallback to paragraph/line split, content length={len(supplement_text)}")
@@ -306,7 +339,7 @@ def parse_outline(file_path: Optional[str], file_type: Optional[str], supplement
         return [], content
 
     logger.info(f"[PARSE] content length={len(content)}, file_type={file_type}")
-    scenes_with_meta = _extract_scenes_from_text(content)
+    scenes_with_meta = _extract_scenes_from_text(content, outline_id=outline_id)
     return scenes_with_meta, content
 
 
@@ -565,6 +598,7 @@ def _deduplicate_cases_global(cases: List[dict], threshold: float = 0.72) -> Lis
         return f"{title}\n{er}"
 
     unique_cases: List[dict] = []
+    retained_scene_indices = set()
     for case in cases:
         key = _compare_key(case)
         if not key.strip():
@@ -590,8 +624,13 @@ def _deduplicate_cases_global(cases: List[dict], threshold: float = 0.72) -> Lis
                 is_duplicate = True
                 break
 
+        scene_index = case.get("scene_index")
+        if is_duplicate and scene_index is not None and scene_index not in retained_scene_indices:
+            is_duplicate = False
         if not is_duplicate:
             unique_cases.append(case)
+            if scene_index is not None:
+                retained_scene_indices.add(scene_index)
 
     removed = len(cases) - len(unique_cases)
     if removed > 0:
@@ -621,7 +660,7 @@ def _generate_test_case_with_retry(
     scene_short = scene[:50] if scene else ""
     for attempt in range(max_retries + 1):
         try:
-            return generate_test_case(
+            result = generate_test_case(
                 scene,
                 requirement=requirement,
                 iteration_version=iteration_version,
@@ -636,6 +675,9 @@ def _generate_test_case_with_retry(
                 module=module,
                 outline_id=outline_id,
             )
+            if result:
+                return result
+            raise ValueError(f"场景生成返回空用例列表: {scene_short}")
         except Exception as e:
             last_exception = e
             logger.info(
@@ -777,28 +819,59 @@ def generate_test_case(
 
     start = time.perf_counter()
     response = None
-    structured_error = None
+    usage_response = None
+    structured_usage_recorded = False
 
-    # 优先使用结构化输出，失败时回退到传统 JSON 解析
+    # 优先使用结构化输出，失败时回退到传统 JSON 解析。
     try:
-        structured_llm = rag_service.get_structured_llm(TestCaseGenerateOutput)
+        structured_llm = rag_service.get_structured_llm(
+            TestCaseGenerateOutput,
+            include_raw=True,
+        )
         response = structured_llm.invoke(messages)
-        parsed = response
+        parsed, usage_response = unwrap_structured_response(response)
+        parsed = (
+            TestCaseGenerateOutput.model_validate(parsed)
+            if isinstance(parsed, dict)
+            else parsed
+        )
         result = [c.model_dump() for c in parsed.cases] if parsed and parsed.cases else []
         logger.info(f"[GENERATE] structured output parsed {len(result)} test case(s) for scene '{scene[:50]}...'")
+        _record_generate_usage(
+            outline_id,
+            scene_index,
+            usage_response,
+            start,
+            request_type="generator.structured_json",
+        )
+        structured_usage_recorded = True
         if result:
             result = _deduplicate_cases(result)
             _attach_grounding_scores(result, knowledge_context)
-            _record_generate_usage(outline_id, scene_index, response, start)
             return result
     except Exception as e:
-        structured_error = e
+        if not structured_usage_recorded:
+            _record_generate_usage(
+                outline_id,
+                scene_index,
+                usage_response or response,
+                start,
+                error=e,
+                request_type="generator.structured_json",
+            )
         logger.info(f"[GENERATE] structured output failed, fallback to raw JSON parsing: {type(e).__name__}: {e}")
 
     try:
         response = rag_service.llm_gen.invoke(messages)
     except Exception as e:
-        _record_generate_usage(outline_id, scene_index, response, start, error=e)
+        _record_generate_usage(
+            outline_id,
+            scene_index,
+            response,
+            start,
+            error=e,
+            request_type="generator.raw_json",
+        )
         logger.info(f"[GENERATE] LLM invoke failed for scene '{scene[:50]}...': {e}")
         raise
     result_text = response.content
@@ -818,7 +891,10 @@ def generate_test_case(
                 if match:
                     result = json.loads(match.group())
                 else:
-                    _record_generate_usage(outline_id, scene_index, response, start, error=json_err)
+                    _record_generate_usage(
+                        outline_id, scene_index, response, start,
+                        error=json_err, request_type="generator.raw_json",
+                    )
                     logger.info(f"[GENERATE] no valid JSON found in response")
                     raise ValueError(_format_parse_error(result_text, json_err))
         else:
@@ -826,7 +902,10 @@ def generate_test_case(
             if match:
                 result = json.loads(match.group())
             else:
-                _record_generate_usage(outline_id, scene_index, response, start, error=json_err)
+                _record_generate_usage(
+                    outline_id, scene_index, response, start,
+                    error=json_err, request_type="generator.raw_json",
+                )
                 logger.info(f"[GENERATE] no JSON found in response")
                 raise ValueError(_format_parse_error(result_text, json_err))
 
@@ -837,7 +916,13 @@ def generate_test_case(
 
     result = _deduplicate_cases(result)
     _attach_grounding_scores(result, knowledge_context)
-    _record_generate_usage(outline_id, scene_index, response, start, error=structured_error)
+    _record_generate_usage(
+        outline_id,
+        scene_index,
+        response,
+        start,
+        request_type="generator.raw_json",
+    )
     logger.info(f"[GENERATE] parsed {len(result)} test case(s) for scene '{scene[:50]}...'")
     return result
 
@@ -857,6 +942,7 @@ def _record_generate_usage(
     response,
     start: float,
     error: Optional[Exception] = None,
+    request_type: str = "generator.raw_json",
 ) -> None:
     """记录生成调用的 LLM 用量（使用独立 session，避免与主线程 session 冲突）。"""
     latency_ms = int((time.perf_counter() - start) * 1000)
@@ -866,7 +952,7 @@ def _record_generate_usage(
                 usage_db,
                 outline_id=outline_id,
                 scene_index=scene_index,
-                request_type="generate",
+                request_type=request_type,
                 response=response,
                 latency_ms=latency_ms,
                 error=error,

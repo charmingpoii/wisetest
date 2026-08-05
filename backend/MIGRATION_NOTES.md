@@ -1,5 +1,14 @@
 # 数据库迁移说明
 
+## 2026-07-16：启用 Alembic 与持久后台任务
+
+- 新数据库：在 `backend` 目录执行 `alembic upgrade head`。
+- 已有数据库：先备份并核对现有结构，再执行 `alembic stamp 20260716_0001` 和 `alembic upgrade head`。
+- `20260716_0002` 会创建 `background_jobs`，并增加文档、大纲和测试用例统计索引。
+- 生产容器会在 API 启动前自动执行迁移；`/ready` 用于检查数据库版本是否为最新。
+- 后台任务由 `python -m app.worker` 处理，生产环境必须保持 `BACKGROUND_JOBS_INLINE=false`。
+- `20260716_0003` 增加活动任务去重键和 worker 心跳表，`/ready` 会报告 worker 与任务状态。
+
 项目当前使用 SQLAlchemy `Base.metadata.create_all()` 自动建表，没有使用 Alembic。
 
 ## 2024-07-09：新增 experiment_id / generation_version 实验追踪字段
@@ -282,3 +291,23 @@ ALTER TABLE test_cases ADD COLUMN approval_status VARCHAR(50) DEFAULT 'pending';
 ### 历史数据说明
 - 旧 outline 的 `scenes` 为 null：无法使用审批功能，可重新生成
 - 旧 test_cases 记录的 `scene_index` 为 null：显示为未匹配，可手动匹配
+# 2026-07-17：测试技能可见性
+
+`test_case_skills` 新增 `visibility` 字段，支持 `private`、`public`、`system`。
+历史系统技能迁移为 `system`，其他历史技能迁移为 `public`，保持原有共享行为。
+新增 `skill:manage_system` 权限，用于管理系统级测试技能。
+
+# 2026-07-20：内置规则与技能标记
+
+执行：
+
+```bash
+alembic upgrade head
+```
+
+迁移 `20260720_0006` 为 `test_case_rule_templates` 和 `test_case_skills`
+新增 `is_builtin` 字段，并将 `created_by IS NULL AND visibility = 'system'`
+的历史记录回填为内置资源。内置资源保持只读；自定义 `system` 资源不受初始化覆盖。
+
+规则模板创建、更新接口支持 multipart `content`，并与 `file` 互斥。在线内容仍按
+Markdown 格式和 50KB 上限校验，并保存为受管文件。

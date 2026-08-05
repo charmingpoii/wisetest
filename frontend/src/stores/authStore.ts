@@ -13,8 +13,8 @@ interface AuthState {
   hasPermission: (code: string | string[]) => boolean;
 }
 
-const storedToken = storage.get('token');
-const storedUser = storage.get('user');
+const storedToken = storage.get<Token>('token');
+const storedUser = storage.get<User>('user');
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: storedUser,

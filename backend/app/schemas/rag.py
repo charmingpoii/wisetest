@@ -41,12 +41,14 @@ class ChatResponse(BaseModel):
     sources: List[SearchResult] = []
     session_id: str
     model: Optional[str] = None
+    chat_history_id: Optional[int] = None
 
 
 class ChatMessage(BaseModel):
     role: str  # user / assistant
     content: str
     sources: Optional[List[SearchResult]] = None
+    chat_history_id: Optional[int] = None
 
 
 class ChatSession(BaseModel):

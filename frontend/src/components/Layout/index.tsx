@@ -1,41 +1,41 @@
 import { useState } from 'react';
-import { Layout, theme } from 'antd';
+import { Layout } from 'antd';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import BrandLogo from '../BrandLogo';
+import './index.css';
 
 const { Content, Sider } = Layout;
 
-export default function AppLayout({ children }: { children: React.ReactNode }) {
+interface AppLayoutProps {
+  children: React.ReactNode;
+  tabBar?: React.ReactNode;
+  onRequestLogout?: () => void;
+}
+
+export default function AppLayout({ children, tabBar, onRequestLogout }: AppLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const { token } = theme.useToken();
-
   return (
-    <Layout style={{ minHeight: '100vh' }}>
+    <Layout className="app-shell">
       <Sider
-        width={220}
+        className="app-sidebar"
+        width={224}
         collapsible
         collapsed={collapsed}
         onCollapse={setCollapsed}
         breakpoint="lg"
         onBreakpoint={(broken) => setIsMobile(broken)}
-        collapsedWidth={isMobile ? 0 : 72}
+        collapsedWidth={isMobile ? 0 : 64}
         trigger={null}
         theme="dark"
-        style={{
-          boxShadow: '2px 0 8px rgba(0, 0, 0, 0.08)',
-          zIndex: 10,
-        }}
+        style={{ zIndex: 10 }}
       >
         <div
+          className="app-brand"
           style={{
-            height: 64,
-            display: 'flex',
-            alignItems: 'center',
             justifyContent: collapsed ? 'center' : 'flex-start',
             padding: collapsed ? 0 : '0 20px',
-            borderBottom: '1px solid rgba(255,255,255,0.08)',
           }}
         >
           <BrandLogo
@@ -46,21 +46,16 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         </div>
         <Sidebar />
       </Sider>
-      <Layout>
+      <Layout className="app-main">
         <Header
           collapsed={collapsed}
           onCollapse={setCollapsed}
           isMobile={isMobile}
+          onRequestLogout={onRequestLogout}
         />
+        {tabBar}
         <Content
-          style={{
-            margin: isMobile ? 16 : 24,
-            padding: isMobile ? 16 : 24,
-            background: token.colorBgContainer,
-            borderRadius: token.borderRadiusLG,
-            minHeight: 280,
-            overflow: 'auto',
-          }}
+          className={`app-content${isMobile ? ' app-content-mobile' : ''}${tabBar ? ' app-content-workspace' : ''}`}
         >
           {children}
         </Content>

@@ -11,7 +11,9 @@ interface KnowledgeSearchState {
   clear: () => void;
 }
 
-const stored = storage.get('knowledgeSearch') || {};
+type StoredKnowledgeSearch = Pick<KnowledgeSearchState, 'query' | 'currentQuery' | 'results' | 'searched'>;
+
+const stored = storage.get<Partial<StoredKnowledgeSearch>>('knowledgeSearch') || {};
 
 export const useKnowledgeSearchStore = create<KnowledgeSearchState>((set) => ({
   query: stored.query || '',
@@ -20,13 +22,13 @@ export const useKnowledgeSearchStore = create<KnowledgeSearchState>((set) => ({
   searched: stored.searched || false,
 
   setQuery: (query) => {
-    const next = { ...storage.get('knowledgeSearch'), query };
+    const next = { ...(storage.get<Partial<StoredKnowledgeSearch>>('knowledgeSearch') || {}), query };
     storage.set('knowledgeSearch', next);
     set({ query });
   },
 
   setResults: (results, currentQuery) => {
-    const next = { ...storage.get('knowledgeSearch'), results, currentQuery, searched: true };
+    const next = { ...(storage.get<Partial<StoredKnowledgeSearch>>('knowledgeSearch') || {}), results, currentQuery, searched: true };
     storage.set('knowledgeSearch', next);
     set({ results, currentQuery, searched: true });
   },
