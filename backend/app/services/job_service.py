@@ -9,7 +9,21 @@ from sqlalchemy.orm import Session
 from app.core.logging import LOGGER as logger
 from app.core.config import settings
 from app.core.time import utc_now
-from app.db.models import AutoTestGenerationVersion, BackgroundJob, Document, TestCaseGenerationRun, TestCaseOutline, User, WikiNote, WorkerHeartbeat
+from app.db.models import (
+    AutoTestGenerationVersion,
+    AutoTestExecution,
+    BackgroundJob,
+    Document,
+    TestCaseGenerationRun,
+    TestCaseOutline,
+    UITestExecutionTask,
+    UITestScenario,
+    UITestScriptBuild,
+    UITestScriptVersion,
+    User,
+    WikiNote,
+    WorkerHeartbeat,
+)
 
 
 def enqueue_job(
@@ -303,6 +317,45 @@ def _mark_domain_failed(db: Session, job: BackgroundJob, message: str) -> None:
             .where(AutoTestGenerationVersion.id == payload["version_id"])
             .values(status="failed", error_message=message[:1000])
         )
+    if job.task_type == "auto_test.execute_project" and payload.get("execution_id"):
+        db.execute(
+            update(AutoTestExecution)
+            .where(AutoTestExecution.id == payload["execution_id"])
+            .values(status="infrastructure_error", error_category="worker_failure", finished_at=utc_now())
+        )
+    if job.task_type.startswith("ui_test."):
+        if job.task_type == "ui_test.script_build" and payload.get("version_id"):
+            db.execute(
+                update(UITestScriptVersion)
+                .where(UITestScriptVersion.id == payload["version_id"])
+                .values(status="build_failed")
+            )
+            db.execute(
+                update(UITestScriptBuild)
+                .where(
+                    UITestScriptBuild.script_version_id == payload["version_id"],
+                    UITestScriptBuild.status == "building",
+                )
+                .values(status="build_failed", error_category="worker_failure", finished_at=utc_now())
+            )
+        if payload.get("scenario_id"):
+            db.execute(
+                update(UITestScenario)
+                .where(UITestScenario.id == payload["scenario_id"])
+                .values(status="generation_failed")
+            )
+        if payload.get("task_id") and job.task_type == "ui_test.notify":
+            db.execute(
+                update(UITestExecutionTask)
+                .where(UITestExecutionTask.id == payload["task_id"])
+                .values(notification_status="failed")
+            )
+        elif payload.get("task_id"):
+            db.execute(
+                update(UITestExecutionTask)
+                .where(UITestExecutionTask.id == payload["task_id"])
+                .values(status="infrastructure_error", notification_status="failed")
+            )
 
 
 def execute_job(db: Session, job: BackgroundJob) -> None:
@@ -416,6 +469,51 @@ def execute_job(db: Session, job: BackgroundJob) -> None:
         version = generate_project_version(db, int(payload["version_id"]))
         if version.status == "failed":
             raise RuntimeError(version.error_message or "Auto-test project generation failed")
+        return
+
+    if job.task_type == "auto_test.execute_project":
+        from app.services.auto_test_service import execute_api_test_task
+
+        execute_api_test_task(db, int(payload["execution_id"]))
+        return
+
+    if job.task_type == "ui_test.generate":
+        from app.services.ui_test_service import generate_scenario
+
+        generate_scenario(
+            db,
+            int(payload["scenario_id"]),
+            user_id=int(job.created_by),
+            generator=payload.get("generator", "codex"),
+            model=payload.get("model"),
+        )
+        return
+
+    if job.task_type == "ui_test.run":
+        from app.services.ui_test_service import execute_task
+
+        execute_task(db, int(payload["task_id"]))
+        return
+
+    if job.task_type == "ui_test.script_build":
+        from app.services.ui_script_service import build_script_version
+
+        actor = db.query(User).filter(User.id == job.created_by).first()
+        if not actor:
+            raise ValueError("Script build creator is unavailable")
+        build_script_version(db, int(payload["asset_id"]), int(payload["version_id"]), user=actor)
+        return
+
+    if job.task_type == "ui_test.script_run":
+        from app.services.ui_script_service import execute_script_task
+
+        execute_script_task(db, int(payload["task_id"]))
+        return
+
+    if job.task_type == "ui_test.notify":
+        from app.services.ui_test_service import send_notification
+
+        send_notification(db, int(payload["task_id"]))
         return
 
     raise ValueError(f"Unknown background job type: {job.task_type}")

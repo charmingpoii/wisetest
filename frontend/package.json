@@ -8,10 +8,12 @@
     "build": "tsc && vite build",
     "test": "vitest run",
     "preview": "vite preview",
+    "test:ui-runner": "node --test ui-runner/*.test.mjs",
     "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
   },
   "dependencies": {
     "@ant-design/icons": "^5.3.7",
+    "@mariozechner/pi-coding-agent": "^0.68.0",
     "@monaco-editor/react": "^4.6.0",
     "antd": "^5.17.3",
     "axios": "^1.7.2",
@@ -29,6 +31,9 @@
     "zustand": "^4.5.2"
   },
   "devDependencies": {
+    "@midscene/web": "^1.10.12",
+    "@modelcontextprotocol/sdk": "^1.25.2",
+    "@playwright/mcp": "^0.0.78",
     "@playwright/test": "^1.62.0",
     "@testing-library/jest-dom": "^6.4.8",
     "@testing-library/react": "^16.0.0",

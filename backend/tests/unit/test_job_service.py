@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from app.core.time import utc_now
-from app.db.models import BackgroundJob, Document, TestCaseGenerationRun, TestCaseOutline
+from app.db.models import BackgroundJob, Document, TestCaseGenerationRun, TestCaseOutline, UITestExecutionTask, UITestScenario
 from app.services.job_service import (
     cancel_testcase_generation,
     claim_next_job,
@@ -110,6 +110,40 @@ def test_terminal_wiki_failure_does_not_change_index_status(db_session):
     assert document.status == "completed"
     assert document.wiki_status == "failed"
     assert document.wiki_error_message == "wiki failed"
+
+
+def test_notification_failure_does_not_change_ui_test_result(db_session):
+    scenario = UITestScenario(
+        name="notification isolation",
+        url="http://localhost:3000",
+        scenario_description="verify page",
+        status="approved",
+    )
+    db_session.add(scenario)
+    db_session.flush()
+    task = UITestExecutionTask(
+        scenario_id=scenario.id,
+        name="completed task",
+        case_version_ids=[],
+        status="passed",
+        notification_status="pending",
+    )
+    db_session.add(task)
+    db_session.commit()
+    enqueue_job(
+        db_session,
+        "ui_test.notify",
+        {"task_id": task.id},
+        max_attempts=1,
+        run_inline=False,
+    )
+    claimed = claim_next_job(db_session)
+
+    fail_job(db_session, claimed, RuntimeError("SMTP unavailable"))
+    db_session.refresh(task)
+
+    assert task.status == "passed"
+    assert task.notification_status == "failed"
 
 
 def test_expired_final_lease_is_reaped(db_session):

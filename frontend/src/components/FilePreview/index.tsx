@@ -3,9 +3,7 @@ import { Alert, Button, Empty, Segmented, Skeleton, Spin, Typography, message } 
 import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
 import ReactMarkdown from 'react-markdown';
 import DOMPurify from 'dompurify';
-import Editor, { loader } from '@monaco-editor/react';
-import * as monaco from 'monaco-editor/esm/vs/editor/editor.api';
-import EditorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker';
+import Editor from '@monaco-editor/react';
 import { renderAsync } from 'docx-preview';
 import {
   createDocumentPreviewArtifactSession,
@@ -16,11 +14,9 @@ import {
   requestDocumentPreviewConversion,
 } from '@/api/document';
 import PdfViewer from './PdfViewer';
+import '@/lib/monaco';
 
 import './index.css';
-
-self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
-loader.config({ monaco });
 
 interface FilePreviewProps {
   documentId: number;

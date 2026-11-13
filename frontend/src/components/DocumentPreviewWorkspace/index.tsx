@@ -131,6 +131,7 @@ export default function DocumentPreviewWorkspace() {
     const id = Number(activeKey.replace('document-', ''));
     return activeKey.startsWith('document-') ? openDocuments.find((item) => item.id === id) : undefined;
   }, [activeKey, openDocuments]);
+  const selectedId = selected?.id;
 
   const loadDocuments = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -176,42 +177,42 @@ export default function DocumentPreviewWorkspace() {
   };
 
   const loadChunks = useCallback(async () => {
-    if (!selected) return;
+    if (!selectedId) return;
     setChunkLoading(true);
     try {
-      const data = await getDocumentChunks(selected.id, { limit: 200, q: chunkQuery || undefined });
+      const data = await getDocumentChunks(selectedId, { limit: 200, q: chunkQuery || undefined });
       setChunks(data.items || []);
     } finally {
       setChunkLoading(false);
     }
-  }, [chunkQuery, selected?.id]);
-  useEffect(() => { setSelectedChunk(undefined); setChunks([]); if (selected) loadChunks(); }, [selected?.id]);
+  }, [chunkQuery, selectedId]);
+  useEffect(() => { setSelectedChunk(undefined); setChunks([]); if (selectedId) loadChunks(); }, [loadChunks, selectedId]);
 
   const loadNotes = useCallback(async () => {
-    if (!selected) return;
+    if (!selectedId) return;
     setNotesLoading(true);
     try {
-      const data = await getDocumentNotes(selected.id);
+      const data = await getDocumentNotes(selectedId);
       setNotes(data.items || []);
     } finally {
       setNotesLoading(false);
     }
-  }, [selected?.id]);
-  useEffect(() => { if (selected) loadNotes(); else setNotes([]); }, [loadNotes, selected?.id]);
+  }, [selectedId]);
+  useEffect(() => { if (selectedId) loadNotes(); else setNotes([]); }, [loadNotes, selectedId]);
 
   const myPageNote = useMemo(() => notes.find((note) => note.note_type === 'page' && note.user_id === currentUser?.id), [currentUser?.id, notes]);
   useEffect(() => {
     setPageNoteDraft(myPageNote?.content || '');
     setPageNoteVisibility((myPageNote?.visibility as 'private' | 'public') || 'private');
     setPageNoteDirty(false);
-  }, [myPageNote?.id, selected?.id]);
+  }, [myPageNote?.id, myPageNote?.content, myPageNote?.visibility, selectedId]);
   useEffect(() => {
-    if (!selected || !pageNoteDirty) return;
+    if (!selectedId || !pageNoteDirty) return;
     const timer = window.setTimeout(async () => {
       setPageNoteSaving(true);
       try {
-        if (myPageNote) await updateDocumentNote(selected.id, myPageNote.id, { content: pageNoteDraft, visibility: pageNoteVisibility });
-        else await createDocumentNote(selected.id, { note_type: 'page', content: pageNoteDraft, visibility: pageNoteVisibility });
+        if (myPageNote) await updateDocumentNote(selectedId, myPageNote.id, { content: pageNoteDraft, visibility: pageNoteVisibility });
+        else await createDocumentNote(selectedId, { note_type: 'page', content: pageNoteDraft, visibility: pageNoteVisibility });
         setPageNoteDirty(false);
         await loadNotes();
       } catch {
@@ -221,7 +222,7 @@ export default function DocumentPreviewWorkspace() {
       }
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [loadNotes, myPageNote?.id, pageNoteDirty, pageNoteDraft, pageNoteVisibility, selected?.id]);
+  }, [loadNotes, myPageNote, pageNoteDirty, pageNoteDraft, pageNoteVisibility, selectedId]);
 
   useEffect(() => {
     const registry = (window as any).CSS?.highlights;

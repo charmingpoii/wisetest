@@ -1,6 +1,7 @@
 from typing import Any, List, Optional
 import json
 import os
+from urllib.parse import urlparse
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -52,6 +53,55 @@ class Settings(BaseSettings):
     FEEDBACK_RANKING_WEIGHT: float = 0.0
     PREVIEW_TOKEN_EXPIRE_MINUTES: int = 15
     PREVIEW_CONVERSION_TIMEOUT_SECONDS: int = int(os.getenv("PREVIEW_CONVERSION_TIMEOUT_SECONDS", "180"))
+
+    # UI automation. The Node runner is optional in development; when unset,
+    # task execution falls back to a deterministic dry-run with an explicit
+    # infrastructure status instead of silently claiming a browser passed.
+    UI_TEST_RUNNER_COMMAND: Optional[str] = os.getenv("UI_TEST_RUNNER_COMMAND", "node frontend/ui-runner/run.mjs")
+    UI_TEST_RUNNER_WORKDIR: str = os.getenv(
+        "UI_TEST_RUNNER_WORKDIR",
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..")),
+    )
+    UI_TEST_RUNNER_TIMEOUT_SECONDS: int = int(os.getenv("UI_TEST_RUNNER_TIMEOUT_SECONDS", "900"))
+    UI_TEST_EXPLORER_COMMAND: Optional[str] = os.getenv("UI_TEST_EXPLORER_COMMAND", "node frontend/ui-runner/explore.mjs")
+    UI_TEST_DEEPSEEK_EXPLORER_COMMAND: Optional[str] = os.getenv(
+        "UI_TEST_DEEPSEEK_EXPLORER_COMMAND",
+        "node frontend/ui-runner/deepseek-explore.mjs",
+    )
+    UI_TEST_EXPLORER_TIMEOUT_SECONDS: int = int(os.getenv("UI_TEST_EXPLORER_TIMEOUT_SECONDS", "600"))
+    UI_TEST_AGENT_MAX_TOOL_ROUNDS: int = int(os.getenv("UI_TEST_AGENT_MAX_TOOL_ROUNDS", "30"))
+    UI_SCRIPT_MAX_UPLOAD_BYTES: int = Field(default=20 * 1024 * 1024, gt=0)
+    UI_SCRIPT_MAX_EXTRACTED_BYTES: int = Field(default=100 * 1024 * 1024, gt=0)
+    UI_SCRIPT_MAX_FILES: int = Field(default=2000, gt=0)
+    UI_SCRIPT_SANDBOX_ENABLED: bool = False
+    # Only the dedicated control-plane worker may call the host Docker API.
+    UI_SCRIPT_EXECUTOR_WORKER: bool = False
+    UI_SCRIPT_RUNNER_IMAGE: str = "cc-test-script-runner:latest"
+    # The runner writes this marker into every result archive. The executor
+    # rejects archives without the marker so an old image cannot run silently.
+    UI_SCRIPT_RUNNER_CONFIG_VERSION: str = os.getenv(
+        "UI_SCRIPT_RUNNER_CONFIG_VERSION",
+        "20261019-pre-submit-v1",
+    )
+    UI_SCRIPT_PROXY_IMAGE: str = "cc-test-script-proxy:latest"
+    API_SCRIPT_RUNNER_IMAGE: str = "cc-test-api-script-runner:latest"
+    UI_SCRIPT_MAX_FILE_BYTES: int = Field(default=10 * 1024 * 1024, gt=0)
+    UI_TEST_CODEX_COMMAND: str = os.getenv("UI_TEST_CODEX_COMMAND", "codex")
+    UI_TEST_CODEX_MODEL: str = os.getenv("UI_TEST_CODEX_MODEL", "gpt-5.6-sol")
+    UI_TEST_CODEX_BASE_URL: str = os.getenv("UI_TEST_CODEX_BASE_URL", "https://ai.input.im")
+    UI_TEST_CODEX_TIMEOUT_SECONDS: int = int(os.getenv("UI_TEST_CODEX_TIMEOUT_SECONDS", "540"))
+    UI_TEST_ALLOWED_HOSTS: Any = ["localhost", "127.0.0.1"]
+    UI_TEST_ARTIFACT_RETENTION_DAYS: int = int(os.getenv("UI_TEST_ARTIFACT_RETENTION_DAYS", "7"))
+    UI_TEST_FAILURE_ARTIFACT_RETENTION_DAYS: int = int(os.getenv("UI_TEST_FAILURE_ARTIFACT_RETENTION_DAYS", "14"))
+    UI_TEST_ARTIFACT_CLEANUP_INTERVAL_SECONDS: int = int(os.getenv("UI_TEST_ARTIFACT_CLEANUP_INTERVAL_SECONDS", "86400"))
+    UI_TEST_PUBLIC_BASE_URL: str = os.getenv("UI_TEST_PUBLIC_BASE_URL", "http://localhost:8000")
+    UI_TEST_SMTP_REQUIRED: bool = os.getenv("UI_TEST_SMTP_REQUIRED", "false").lower() == "true"
+    UI_TEST_SMTP_HOST: Optional[str] = os.getenv("UI_TEST_SMTP_HOST")
+    UI_TEST_SMTP_PORT: int = int(os.getenv("UI_TEST_SMTP_PORT", "587"))
+    UI_TEST_SMTP_USERNAME: Optional[str] = os.getenv("UI_TEST_SMTP_USERNAME")
+    UI_TEST_SMTP_PASSWORD: Optional[str] = os.getenv("UI_TEST_SMTP_PASSWORD")
+    UI_TEST_SMTP_FROM: Optional[str] = os.getenv("UI_TEST_SMTP_FROM")
+    UI_TEST_SMTP_USE_TLS: bool = os.getenv("UI_TEST_SMTP_USE_TLS", "true").lower() == "true"
 
     # DeepSeek / Local LLM (OpenAI-compatible)
     LLM_BASE_URL: str = os.getenv("LLM_BASE_URL", "https://aicode.cscec.com/v1")
@@ -147,6 +197,37 @@ class Settings(BaseSettings):
             raise ValueError("CORS_ORIGINS must be a JSON array of strings")
         return value
 
+    @field_validator("UI_TEST_ALLOWED_HOSTS", mode="before")
+    @classmethod
+    def normalize_ui_test_allowed_hosts(cls, value):
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return ["localhost", "127.0.0.1"]
+            if stripped.startswith("["):
+                value = json.loads(stripped)
+            else:
+                value = stripped.split(",")
+        if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+            raise ValueError("UI_TEST_ALLOWED_HOSTS must be a comma-separated string or JSON array")
+        return [item.strip().lower().rstrip(".") for item in value if item.strip()]
+
+    @field_validator("UI_TEST_PUBLIC_BASE_URL")
+    @classmethod
+    def validate_ui_test_public_base_url(cls, value: str) -> str:
+        normalized = value.strip().rstrip("/")
+        parsed = urlparse(normalized)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.query or parsed.fragment:
+            raise ValueError("UI_TEST_PUBLIC_BASE_URL must be an absolute http(s) base URL")
+        return normalized
+
+    @field_validator("UI_TEST_SMTP_PORT")
+    @classmethod
+    def validate_ui_test_smtp_port(cls, value: int) -> int:
+        if value < 1 or value > 65535:
+            raise ValueError("UI_TEST_SMTP_PORT must be between 1 and 65535")
+        return value
+
     @model_validator(mode="after")
     def validate_production_config(self):
         if self.APP_ENV.lower() in PRODUCTION_ENVS:
@@ -169,6 +250,17 @@ class Settings(BaseSettings):
                 missing.append("INITIAL_ADMIN_PASSWORD")
             if self.BACKGROUND_JOBS_INLINE:
                 missing.append("BACKGROUND_JOBS_INLINE=false")
+            public_host = (urlparse(self.UI_TEST_PUBLIC_BASE_URL).hostname or "").lower().rstrip(".")
+            if public_host in {"localhost", "127.0.0.1", "::1"}:
+                missing.append("UI_TEST_PUBLIC_BASE_URL must not use localhost in production")
+            if self.UI_TEST_SMTP_REQUIRED:
+                smtp_fields = {
+                    "UI_TEST_SMTP_HOST": self.UI_TEST_SMTP_HOST,
+                    "UI_TEST_SMTP_USERNAME": self.UI_TEST_SMTP_USERNAME,
+                    "UI_TEST_SMTP_PASSWORD": self.UI_TEST_SMTP_PASSWORD,
+                    "UI_TEST_SMTP_FROM": self.UI_TEST_SMTP_FROM,
+                }
+                missing.extend(name for name, value in smtp_fields.items() if not value)
             if missing:
                 raise ValueError(
                     f"Production config requires explicit safe values for: {', '.join(missing)}"

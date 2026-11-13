@@ -53,6 +53,16 @@ def get_user_menus(current_user: User = Depends(get_current_user), db: Session =
     else:
         perms = get_user_menu_permissions(db, current_user.id)
         menu_ids = {p.menu_id for p in perms if p.menu_id}
+        # Shared automation pages reuse existing capabilities; a permission
+        # belongs to one menu in the schema, so resolve these sibling links here.
+        granted_codes = {p.code for p in perms}
+        shared_pages = {
+            "/auto-test/load": {"auto_test:view"},
+            "/auto-test/executions": {"auto_test:view", "ui_test:view"},
+            "/auto-test/environments": {"ui_test:environment_manage"},
+        }
+        allowed_paths = [path for path, codes in shared_pages.items() if codes & granted_codes]
+        menu_ids.update(m.id for m in db.query(Menu).filter(Menu.path.in_(allowed_paths), Menu.is_visible.is_(True)).all())
         if not menu_ids:
             return {"code": 200, "data": []}
         # Also include parent menus

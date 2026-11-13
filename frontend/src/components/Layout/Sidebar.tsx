@@ -14,6 +14,12 @@ import {
   FileProtectOutlined,
   AuditOutlined,
   ReadOutlined,
+  RobotOutlined,
+  ApiOutlined,
+  DesktopOutlined,
+  ThunderboltOutlined,
+  ClockCircleOutlined,
+  SettingOutlined,
 } from '@ant-design/icons';
 
 const iconMap: Record<string, React.ReactNode> = {
@@ -28,6 +34,12 @@ const iconMap: Record<string, React.ReactNode> = {
   FileProtectOutlined: <FileProtectOutlined />,
   AuditOutlined: <AuditOutlined />,
   ReadOutlined: <ReadOutlined />,
+  RobotOutlined: <RobotOutlined />,
+  ApiOutlined: <ApiOutlined />,
+  DesktopOutlined: <DesktopOutlined />,
+  ThunderboltOutlined: <ThunderboltOutlined />,
+  ClockCircleOutlined: <ClockCircleOutlined />,
+  SettingOutlined: <SettingOutlined />,
 };
 
 function buildMenuItems(menus: any[]): any[] {

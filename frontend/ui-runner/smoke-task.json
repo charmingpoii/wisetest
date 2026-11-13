@@ -1,0 +1,24 @@
+{
+  "url": "http://127.0.0.1:5173",
+  "manifest": {
+    "schema_version": "1",
+    "title": "platform smoke",
+    "url": "http://127.0.0.1:5173",
+    "steps": [
+      { "action": "goto", "url": "http://127.0.0.1:5173" },
+      { "action": "observe", "instruction": "Inspect the rendered page" }
+    ],
+    "checkpoints": [
+      {
+        "name": "platform-loaded",
+        "step_index": 1,
+        "assertion_type": "screenshot",
+        "semantic_prompt": "The platform page is visible."
+      }
+    ],
+    "execution": {
+      "browser": "chromium",
+      "viewport": { "width": 1440, "height": 900 }
+    }
+  }
+}

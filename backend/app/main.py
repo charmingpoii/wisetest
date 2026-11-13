@@ -1,6 +1,7 @@
 import os
 from datetime import timedelta
 from fastapi import FastAPI, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from app.core.logging import configure_logging
 from app.core.time import utc_now
 from app.db.base import Base
 from app.db.session import engine
-from app.api import auth, users, roles, documents, document_notes, rag, testcases, dashboard, rule_templates, audit_logs, skills, auto_test, evaluation, feedback, wiki, wiki_notes
+from app.api import auth, users, roles, documents, document_notes, rag, testcases, dashboard, rule_templates, audit_logs, skills, auto_test, evaluation, feedback, wiki, wiki_notes, ui_test, ui_script
 
 
 # Configure logging first
@@ -92,6 +93,8 @@ app.include_router(evaluation.router)
 app.include_router(wiki.router)
 app.include_router(wiki_notes.router)
 app.include_router(feedback.router)
+app.include_router(ui_test.router)
+app.include_router(ui_script.router)
 
 @app.get("/")
 def root():
@@ -156,6 +159,24 @@ def global_exception_handler(request, exc):
     return JSONResponse(
         status_code=500,
         content={"code": 500, "message": "Internal server error"}
+    )
+
+
+@app.exception_handler(RequestValidationError)
+def request_validation_exception_handler(request, exc: RequestValidationError):
+    """Return useful validation locations without echoing request secrets."""
+    errors = []
+    for error in exc.errors():
+        errors.append(
+            {
+                "loc": list(error.get("loc", ())),
+                "type": error.get("type", "value_error"),
+                "msg": error.get("msg", "Invalid request"),
+            }
+        )
+    return JSONResponse(
+        status_code=422,
+        content={"code": 422, "message": "Request validation failed", "detail": errors},
     )
 
 

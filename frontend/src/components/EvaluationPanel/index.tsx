@@ -51,7 +51,7 @@ export default function EvaluationPanel({ targetType, targetKey, compact = false
     setVote(mine?.vote);
     setTags(mine?.tags || []);
     setComment(mine?.comment || '');
-  }, [mine?.id, mine?.rating, mine?.vote, mine?.comment]);
+  }, [mine?.id, mine?.rating, mine?.vote, mine?.tags, mine?.comment]);
 
   const persist = async (changes?: Partial<Pick<ContentEvaluation, 'rating' | 'vote' | 'tags' | 'comment'>>) => {
     setSaving(true);

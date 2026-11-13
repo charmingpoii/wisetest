@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI 自动化工作台布局选择</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f3f5f7; color: #202a36; font: 14px/1.5 "Segoe UI", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 26px; }
+  h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; }
+  .lead { margin: 0 0 20px; color: #667382; }
+  .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .choice { padding: 0; border: 1px solid #d7dde4; border-radius: 6px; background: #fff; color: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+  .choice:hover { border-color: #78a8df; }
+  .choice.selected { border: 2px solid #2874c6; }
+  .choice-title { min-height: 62px; padding: 12px 14px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid #e8ebef; }
+  .letter { width: 27px; height: 27px; display: grid; place-items: center; border: 1px solid #b9c8d8; border-radius: 4px; color: #155eef; font-weight: 700; }
+  .choice-title strong { display: block; font-size: 15px; }
+  .choice-title small { display: block; color: #6d7886; }
+  .workbench { min-height: 410px; padding: 12px; background: #f6f7f9; }
+  .toolbar { height: 38px; padding: 0 10px; display: flex; align-items: center; justify-content: space-between; background: white; border: 1px solid #dfe3e8; border-bottom: 0; border-radius: 5px 5px 0 0; font-weight: 650; }
+  .button { padding: 6px 9px; border: 1px solid #cbd4de; border-radius: 4px; background: #fff; color: #34465b; font: inherit; font-size: 11px; }
+  .button.primary { border-color: #2468c5; background: #2468c5; color: white; }
+  .columns { min-height: 344px; display: grid; grid-template-columns: 24% minmax(0, 1fr) 25%; background: white; border: 1px solid #dfe3e8; }
+  .pane { min-width: 0; padding: 10px; border-right: 1px solid #e2e6eb; background: white; }
+  .pane:last-child { border-right: 0; }
+  .pane-label { margin-bottom: 8px; color: #697585; font-size: 10px; font-weight: 700; }
+  .row { margin: 5px 0; padding: 7px; border: 1px solid #e6eaf0; border-radius: 4px; background: #fff; font-size: 11px; }
+  .row.active { border-color: #a7c5e8; background: #eff6fd; color: #164f93; }
+  .row small { display: block; margin-top: 2px; color: #788493; font-size: 9px; }
+  .editor-head { margin: -10px -10px 0; padding: 8px 10px; background: #1a2433; color: #e8edf4; font-size: 11px; }
+  pre { min-height: 280px; margin: 0 -10px -10px; padding: 10px; overflow: hidden; background: #111827; color: #c9d6e4; font: 10px/1.6 Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .form-field { margin: 7px 0; padding: 6px 8px; border: 1px solid #d9e0e7; border-radius: 3px; color: #667382; background: #fff; font-size: 10px; }
+  .form-field.multiline { min-height: 47px; }
+  .generated { margin-top: 10px; padding: 8px; border-left: 3px solid #2c7ac8; background: #eef5fc; font-size: 10px; }
+  .generated strong { display: block; margin-bottom: 3px; }
+  .selection { min-height: 24px; margin-top: 14px; color: #155eef; font-weight: 600; }
+  @media (max-width: 950px) { main { padding: 14px; } .choices { grid-template-columns: 1fr; } }
+</style>
+<main>
+  <h1>UI 自动化工作台：生产用例入口</h1>
+  <p class="lead">选择你更希望的生成方式。两种方案都会复用现有场景生成、审批和执行接口。</p>
+  <div class="choices">
+    <button class="choice" data-choice="A" type="button" onclick="choose(this)">
+      <div class="choice-title"><span class="letter">A</span><span><strong>工作台快捷入口</strong><small>推荐：复用当前场景生成流程，结果自动回到工作台</small></span></div>
+      <div class="workbench">
+        <div class="toolbar"><span>UI 自动化工作台</span><span class="button primary">＋ 生成 UI 用例</span></div>
+        <div class="columns">
+          <div class="pane"><div class="pane-label">AI 场景</div><div class="row active">订单查询<small>R2 · 已审批</small></div><div class="row">登录并进入首页<small>R1 · 待审批</small></div><div class="pane-label" style="margin-top:16px">脚本资产</div><div class="row">订单回归<small>v3 · approved</small></div></div>
+          <div class="pane"><div class="editor-head">订单查询.spec.ts · 场景生成 v2</div><pre>import { test, expect } from '@playwright/test';
+
+test('筛选待支付订单', async ({ page }) =&gt; {
+  await page.goto('/orders');
+  await page.getByLabel('状态').selectOption('pending');
+  await expect(page.getByRole('row')).toContainText('待支付');
+});</pre></div>
+          <div class="pane"><div class="pane-label">生成 UI 用例</div><div class="form-field">场景名称</div><div class="form-field">目标 URL</div><div class="form-field multiline">描述业务流程和希望覆盖的情况</div><div class="form-field">生成方式：Codex / DeepSeek / 内置规则</div><span class="button primary">创建并生成草稿</span><div class="generated"><strong>生成完成 · 3 条草稿</strong>自动出现在左侧 AI 场景，可查看代码、审批并执行。</div></div>
+        </div>
+      </div>
+    </button>
+    <button class="choice" data-choice="B" type="button" onclick="choose(this)">
+      <div class="choice-title"><span class="letter">B</span><span><strong>右侧生成向导</strong><small>在工作台内常驻生成表单，适合连续调整生成参数</small></span></div>
+      <div class="workbench">
+        <div class="toolbar"><span>UI 自动化工作台</span><span class="button">场景资产</span></div>
+        <div class="columns">
+          <div class="pane"><div class="pane-label">AI 场景</div><div class="row active">订单查询<small>R2 · 已审批</small></div><div class="row">登录并进入首页<small>R1 · 待审批</small></div></div>
+          <div class="pane"><div class="editor-head">订单查询.spec.ts · 场景生成 v2</div><pre>import { test, expect } from '@playwright/test';
+
+test('筛选待支付订单', async ({ page }) =&gt; {
+  await page.goto('/orders');
+  await page.getByLabel('状态').selectOption('pending');
+  await expect(page.getByRole('row')).toContainText('待支付');
+});</pre></div>
+          <div class="pane"><div class="pane-label">生产 UI 用例</div><div class="form-field">场景名称</div><div class="form-field">目标 URL</div><div class="form-field multiline">描述业务流程和希望覆盖的情况</div><div class="form-field">生成方式与模型</div><span class="button primary">开始生成</span><div class="generated"><strong>生成中 · 正在探索页面</strong>生成结果在此查看，完成后可审批并执行。</div></div>
+        </div>
+      </div>
+    </button>
+  </div>
+  <div class="selection" id="selection">点击 A 或 B 选择偏好的入口布局。</div>
+</main>
+<script>
+  function choose(node) {
+    document.querySelectorAll('.choice').forEach((item) => item.classList.toggle('selected', item === node));
+    document.querySelector('#selection').textContent = '已选择 ' + node.dataset.choice + '。也可以在对话里补充希望调整的地方。';
+  }
+</script>
+</html>
+
+

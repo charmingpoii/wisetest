@@ -3,8 +3,10 @@ import hashlib
 import json
 import re
 import shutil
+import sys
 import time
 from collections import Counter, defaultdict
+from datetime import timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -14,12 +16,14 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.files import resolve_managed_file
 from app.core.logging import LOGGER as logger
-from app.db.models import AutoTestGenerationVersion, AutoTestProject
+from app.core.time import utc_now
+from app.db.models import AutoTestExecution, AutoTestGenerationVersion, AutoTestProject, AutoTestSchedule, AutomationMemory, UITestEnvironmentProfile
 from app.schemas.auto_test import TestPlanBatch
+from app.schemas.auto_test import AIChangeProposal, AIChangeProposalOut
 from app.services.llm_usage_service import record_llm_usage
 
 
-PYTHON_IMPORT_ALLOWLIST = {"json", "os", "pathlib", "typing", "pytest", "httpx", "requests", "src"}
+PYTHON_IMPORT_ALLOWLIST = {"pytest", "httpx", "requests", "src"} | set(sys.stdlib_module_names)
 DANGEROUS_CALLS = {
     "eval",
     "exec",
@@ -766,6 +770,8 @@ def validate_generated_files(
 ) -> dict[str, Any]:
     issues: list[dict[str, Any]] = []
     test_names: dict[str, str] = {}
+    local_import_roots = {PurePosixPath(path).parts[0].removesuffix(".py") for path in files if path.endswith(".py")}
+    allowed_imports = PYTHON_IMPORT_ALLOWLIST | local_import_roots
     for path, content in files.items():
         pure = PurePosixPath(path)
         if pure.is_absolute() or ".." in pure.parts or "\\" in path:
@@ -782,11 +788,11 @@ def validate_generated_files(
             if isinstance(node, ast.Import):
                 roots = [alias.name.split(".")[0] for alias in node.names]
                 for root in roots:
-                    if root not in PYTHON_IMPORT_ALLOWLIST:
+                    if root not in allowed_imports:
                         issues.append({"severity": "error", "code": "import_not_allowed", "file": path, "line": node.lineno, "message": root})
             elif isinstance(node, ast.ImportFrom):
                 root = (node.module or "").split(".")[0]
-                if root and root not in PYTHON_IMPORT_ALLOWLIST:
+                if root and root not in allowed_imports:
                     issues.append({"severity": "error", "code": "import_not_allowed", "file": path, "line": node.lineno, "message": root})
             elif isinstance(node, ast.Call) and _call_name(node) in DANGEROUS_CALLS:
                 issues.append({"severity": "error", "code": "dangerous_call", "file": path, "line": node.lineno, "message": _call_name(node)})
@@ -835,6 +841,7 @@ def _file_manifest(files: dict[str, str]) -> list[dict[str, Any]]:
                 "path": path,
                 "size": len(content.encode("utf-8")),
                 "language": {".py": "python", ".json": "json", ".md": "markdown", ".ini": "ini"}.get(Path(path).suffix, "text"),
+                "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest(),
             }
         )
     return result
@@ -859,6 +866,327 @@ def _write_files(root: Path, files: dict[str, str]) -> None:
             raise ValueError("Generated file escaped artifact directory")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8", newline="\n")
+
+
+def source_hash(files: dict[str, str]) -> str:
+    payload = [
+        {"path": path, "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+        for path, content in sorted(files.items())
+    ]
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def materialize_pytest_version(
+    db: Session,
+    version: AutoTestGenerationVersion,
+    files: dict[str, str],
+    *,
+    origin: str,
+    strict_requirements: bool = True,
+) -> AutoTestGenerationVersion:
+    from app.services.auto_test_storage import validate_pytest_files
+
+    files = validate_pytest_files(files, strict_requirements=strict_requirements)
+    validation = validate_generated_files(files, [], [])
+    artifact = _artifact_directory(version.project_id, version.version_number)
+    _write_files(artifact, files)
+    version.generation_manifest = {
+        "schema_version": 1,
+        "origin": origin,
+        "source_hash": source_hash(files),
+        "files": _file_manifest(files),
+        "warnings": [],
+        "selected_operation_keys": [],
+        "validation": validation,
+    }
+    version.validation_results = validation
+    version.artifact_path = str(artifact)
+    version.test_count = validation["summary"]["tests"]
+    version.warning_count = sum(item.get("severity") == "warning" for item in validation["issues"])
+    version.status = "completed" if validation["status"] == "passed" else "failed"
+    version.error_message = None if version.status == "completed" else "Static validation failed"
+    project = db.get(AutoTestProject, version.project_id)
+    project.latest_version_id = version.id
+    db.commit()
+    db.refresh(version)
+    return version
+
+
+def load_version_files(version: AutoTestGenerationVersion) -> dict[str, str]:
+    if not version.artifact_path:
+        raise ValueError("Script version has no artifact")
+    root = resolve_managed_file(version.artifact_path, [settings.UPLOAD_DIR])
+    result = {}
+    for entry in (version.generation_manifest or {}).get("files", []):
+        relative = PurePosixPath(entry.get("path", ""))
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError("Artifact manifest contains an unsafe path")
+        path = (root / relative.as_posix()).resolve()
+        if root not in path.parents or not path.is_file():
+            raise ValueError("Artifact manifest does not match stored files")
+        result[relative.as_posix()] = path.read_text(encoding="utf-8")
+    return result
+
+
+def execute_api_test_task(db: Session, execution_id: int):
+    from app.core.time import utc_now
+    from app.db.models import AutoTestExecution, UITestEnvironmentProfile
+    from app.services.auto_test_executor import SandboxError, execute_pytest_project
+    from app.services.ui_script_service import decrypt_environment
+    from app.services.ui_test_service import _redact_diagnostic
+
+    execution = db.get(AutoTestExecution, execution_id)
+    if not execution:
+        raise ValueError("API test execution not found")
+    version = db.get(AutoTestGenerationVersion, execution.version_id)
+    profile = db.get(UITestEnvironmentProfile, execution.environment_profile_id)
+    if not version or not version.artifact_path or not profile or profile.archived_at:
+        raise ValueError("Pinned execution inputs are unavailable")
+    execution.status = "running"
+    execution.started_at = utc_now()
+    db.commit()
+    try:
+        root = resolve_managed_file(version.artifact_path, [settings.UPLOAD_DIR])
+        variables = {**(profile.variables or {}), **decrypt_environment(profile)}
+        code, artifacts, logs, report = execute_pytest_project(
+            root,
+            variables=variables,
+            allowed_hosts=profile.allowed_hosts or [],
+            timeout_seconds=execution.timeout_seconds,
+        )
+        summary = report.get("summary") if isinstance(report, dict) else {}
+        summary = summary if isinstance(summary, dict) else {}
+        collected = int(summary.get("collected", 0) or 0)
+        passed = int(summary.get("passed", 0) or 0)
+        failed = int(summary.get("failed", 0) or 0) + int(summary.get("errors", 0) or 0)
+        artifact_root = Path(settings.UPLOAD_DIR).resolve() / "auto_test_executions" / str(execution.id)
+        artifact_root.mkdir(parents=True, exist_ok=True)
+        artifact = artifact_root / "results.tar"
+        artifact.write_bytes(artifacts)
+        execution.artifact_path = str(artifact)
+        execution.aggregate = {"total": collected, "passed": passed, "failed": failed}
+        execution.result = {
+            "exit_code": code,
+            "duration": report.get("duration") if isinstance(report, dict) else None,
+            "logs": _redact_diagnostic(logs),
+        }
+        execution.status = "passed" if code == 0 and collected > 0 and failed == 0 else "failed"
+        if collected == 0:
+            execution.error_category = "no_tests_collected"
+        elif code != 0:
+            execution.error_category = "test_failure"
+    except (SandboxError, OSError, ValueError) as exc:
+        execution.status = "infrastructure_error"
+        execution.error_category = "sandbox_or_environment"
+        execution.result = {"logs": _redact_diagnostic(str(exc))}
+    finally:
+        execution.finished_at = utc_now()
+        db.commit()
+    return execution
+
+
+def _schedule_interval(value: str) -> int:
+    match = re.fullmatch(r"@every\s+(\d+)", value.strip(), re.I)
+    if not match:
+        raise ValueError("Schedule must use '@every <seconds>'")
+    return max(60, int(match.group(1)))
+
+
+def _validated_schedule_inputs(db: Session, *, project_id: int, version_id: int, environment_profile_id: int):
+    project = db.get(AutoTestProject, project_id)
+    version = db.get(AutoTestGenerationVersion, version_id)
+    profile = db.get(UITestEnvironmentProfile, environment_profile_id)
+    if not project:
+        raise ValueError("API test project not found")
+    if not version or version.project_id != project.id:
+        raise ValueError("API test version does not belong to the project")
+    if version.status not in {"completed", "generated_with_warnings"} or not version.artifact_path:
+        raise ValueError("Only a validated API test version can be scheduled")
+    if not profile or profile.archived_at:
+        raise ValueError("API test schedule requires an active environment")
+    return project, version, profile
+
+
+def create_auto_test_schedule(db: Session, *, payload, user_id: int) -> AutoTestSchedule:
+    _validated_schedule_inputs(
+        db,
+        project_id=payload.project_id,
+        version_id=payload.version_id,
+        environment_profile_id=payload.environment_profile_id,
+    )
+    interval = _schedule_interval(payload.schedule)
+    item = AutoTestSchedule(
+        project_id=payload.project_id,
+        version_id=payload.version_id,
+        environment_profile_id=payload.environment_profile_id,
+        name=payload.name.strip(),
+        schedule=payload.schedule.strip(),
+        interval_seconds=interval,
+        timezone=payload.timezone.strip(),
+        timeout_seconds=payload.timeout_seconds,
+        enabled=payload.enabled,
+        next_run_at=utc_now() + timedelta(seconds=interval) if payload.enabled else None,
+        created_by=user_id,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def update_auto_test_schedule(db: Session, schedule_id: int, *, payload) -> AutoTestSchedule:
+    item = db.get(AutoTestSchedule, schedule_id)
+    if not item:
+        raise ValueError("API test schedule not found")
+    if item.archived_at:
+        raise ValueError("Archived API test schedules cannot be updated")
+    fields = payload.model_fields_set
+    version_id = payload.version_id if "version_id" in fields else item.version_id
+    environment_id = payload.environment_profile_id if "environment_profile_id" in fields else item.environment_profile_id
+    _validated_schedule_inputs(db, project_id=item.project_id, version_id=version_id, environment_profile_id=environment_id)
+    if "name" in fields:
+        item.name = payload.name.strip()
+    if "version_id" in fields:
+        item.version_id = payload.version_id
+    if "environment_profile_id" in fields:
+        item.environment_profile_id = payload.environment_profile_id
+    if "schedule" in fields:
+        item.schedule = payload.schedule.strip()
+        item.interval_seconds = _schedule_interval(item.schedule)
+    if "timezone" in fields:
+        item.timezone = payload.timezone.strip()
+    if "timeout_seconds" in fields:
+        item.timeout_seconds = payload.timeout_seconds
+    if "enabled" in fields:
+        item.enabled = payload.enabled
+    item.next_run_at = utc_now() + timedelta(seconds=item.interval_seconds) if item.enabled else None
+    db.commit()
+    db.refresh(item)
+    return item
+
+
+def archive_auto_test_schedule(db: Session, schedule_id: int, *, user_id: int) -> AutoTestSchedule:
+    item = db.get(AutoTestSchedule, schedule_id)
+    if not item:
+        raise ValueError("API test schedule not found")
+    if not item.archived_at:
+        item.enabled = False
+        item.next_run_at = None
+        item.archived_at = utc_now()
+        item.archived_by = user_id
+        db.commit()
+        db.refresh(item)
+    return item
+
+
+def create_scheduled_auto_test_execution(db: Session, schedule: AutoTestSchedule, *, created_by: int | None = None) -> AutoTestExecution:
+    _validated_schedule_inputs(
+        db,
+        project_id=schedule.project_id,
+        version_id=schedule.version_id,
+        environment_profile_id=schedule.environment_profile_id,
+    )
+    execution = AutoTestExecution(
+        project_id=schedule.project_id,
+        version_id=schedule.version_id,
+        environment_profile_id=schedule.environment_profile_id,
+        schedule_id=schedule.id,
+        status="queued",
+        timeout_seconds=schedule.timeout_seconds,
+        aggregate={},
+        result={},
+        created_by=created_by if created_by is not None else schedule.created_by,
+    )
+    db.add(execution)
+    db.flush()
+    schedule.last_run_at = utc_now()
+    return execution
+
+
+def enqueue_due_auto_test_schedules(db: Session) -> int:
+    from app.services.job_service import enqueue_job
+
+    now = utc_now()
+    schedules = db.query(AutoTestSchedule).filter(
+        AutoTestSchedule.enabled == True,
+        AutoTestSchedule.archived_at.is_(None),
+        AutoTestSchedule.next_run_at <= now,
+    ).with_for_update(skip_locked=True).all()
+    queued = 0
+    for schedule in schedules:
+        try:
+            execution = create_scheduled_auto_test_execution(db, schedule)
+        except ValueError:
+            schedule.enabled = False
+            schedule.next_run_at = None
+            continue
+        enqueue_job(
+            db,
+            "auto_test.execute_project",
+            {"execution_id": execution.id},
+            created_by=schedule.created_by,
+            max_attempts=1,
+            run_inline=False,
+            dedupe_key=f"auto_test.execute_project:{execution.id}",
+        )
+        schedule.next_run_at = now + timedelta(seconds=schedule.interval_seconds)
+        queued += 1
+    db.commit()
+    return queued
+
+
+def propose_ai_file_changes(db: Session, *, project: AutoTestProject, version: AutoTestGenerationVersion, prompt: str) -> AIChangeProposalOut:
+    from app.services.automation_memory_service import search_automation_memories
+    from app.services.auto_test_storage import validate_pytest_files
+    from app.services.rag_service import rag_service
+    from app.services.ui_script_storage import safe_relative
+
+    files = load_version_files(version)
+    source_files = {path: content for path, content in files.items() if path.endswith((".py", ".ini", ".toml", ".json", ".yaml", ".yml"))}
+    if len(source_files) > 30 or sum(len(value.encode("utf-8")) for value in source_files.values()) > 512 * 1024:
+        raise ValueError("Project is too large for an AI changeset; select and edit files directly")
+    memories = search_automation_memories(
+        db,
+        automation_type="api",
+        resource_type="auto_test_project",
+        resource_id=project.id,
+        query=prompt,
+    )
+    context = [
+        {"id": memory.id, "problem": memory.problem, "strategy": memory.strategy, "scope": memory.scope}
+        for memory in memories
+    ]
+    messages = [
+        (
+            "system",
+            "You modify pytest API automation projects. Return only a JSON object matching target_json_schema. "
+            "Use relative POSIX paths, provide complete UTF-8 file contents, and never include secrets. "
+            "Keep changes minimal and executable. A null content deletes a file.",
+        ),
+        ("human", json.dumps({"request": prompt, "files": source_files, "verified_experience": context, "target_json_schema": AIChangeProposal.model_json_schema()}, ensure_ascii=False)),
+    ]
+    try:
+        response = rag_service.get_structured_llm(AIChangeProposal).invoke(messages)
+        proposal = response if isinstance(response, AIChangeProposal) else AIChangeProposal.model_validate(response)
+    except Exception as exc:
+        raise ValueError("AI could not produce a valid structured changeset") from exc
+    candidate = dict(files)
+    for change in proposal.changes:
+        path = safe_relative(change.path)
+        if change.content is None:
+            candidate.pop(path, None)
+        else:
+            candidate[path] = change.content
+    candidate = validate_pytest_files(candidate, strict_requirements=project.document_type == "pytest")
+    validation = validate_generated_files(candidate, [], [])
+    if validation["status"] != "passed":
+        raise ValueError("AI changeset did not pass static validation")
+    return AIChangeProposalOut(
+        **proposal.model_dump(),
+        expected_source_hash=(version.generation_manifest or {}).get("source_hash", ""),
+        validation=validation,
+        memories_used=[memory.id for memory in memories],
+    )
 
 
 def _previous_scenarios(db: Session, version: AutoTestGenerationVersion) -> list[dict[str, Any]]:
@@ -924,6 +1252,7 @@ def generate_project_version(db: Session, version_id: int) -> AutoTestGeneration
             "ai_skipped_operation_keys": ai_skipped_operation_keys,
             "deduplication": {"removed_scenarios": duplicate_count},
             "validation": validation,
+            "source_hash": source_hash(files),
         }
         manifest_entry = {
             "id": hashlib.sha256(b"generation_manifest.json").hexdigest()[:20],
@@ -989,9 +1318,28 @@ def _prune_versions(db: Session, project_id: int) -> None:
 def delete_project(db: Session, project: AutoTestProject) -> None:
     source_path = project.source_path
     artifact_root = Path(settings.UPLOAD_DIR).resolve() / "auto_test_projects" / str(project.id)
+    execution_artifacts = [
+        item.artifact_path
+        for item in db.query(AutoTestExecution.artifact_path)
+        .filter(AutoTestExecution.project_id == project.id, AutoTestExecution.artifact_path.is_not(None))
+        .all()
+        if item.artifact_path
+    ]
+    memory_ids = [
+        f"automation-memory-{item.id}"
+        for item in db.query(AutomationMemory.id)
+        .filter(AutomationMemory.resource_type == "auto_test_project", AutomationMemory.resource_id == project.id)
+        .all()
+    ]
+    db.query(AutoTestExecution).filter(AutoTestExecution.project_id == project.id).delete(synchronize_session=False)
+    db.query(AutoTestSchedule).filter(AutoTestSchedule.project_id == project.id).delete(synchronize_session=False)
+    db.query(AutomationMemory).filter(
+        AutomationMemory.resource_type == "auto_test_project",
+        AutomationMemory.resource_id == project.id,
+    ).delete(synchronize_session=False)
     db.delete(project)
     db.commit()
-    for path in (Path(source_path), artifact_root):
+    for path in (Path(source_path), artifact_root, *(Path(item).parent for item in execution_artifacts)):
         try:
             safe = resolve_managed_file(str(path), [settings.UPLOAD_DIR])
             if safe.is_dir():
@@ -1000,3 +1348,11 @@ def delete_project(db: Session, project: AutoTestProject) -> None:
                 safe.unlink(missing_ok=True)
         except (OSError, ValueError):
             logger.warning(f"Failed to remove auto-test managed path: {path}")
+    if memory_ids:
+        try:
+            from app.services.rag_service import rag_service
+
+            rag_service.vectorstore.delete(ids=memory_ids)
+            rag_service.vectorstore.persist()
+        except Exception:
+            logger.warning("Failed to remove auto-test project experience vectors project=%s", project.id)

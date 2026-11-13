@@ -24,3 +24,17 @@ services:
     volumes:
       - ./backend:/app
       - ./.ai:/.ai:ro
+
+  worker-ui-generate:
+    volumes:
+      - ./backend/app:/app/app:ro
+      - ./frontend/ui-runner:/app/frontend/ui-runner:ro
+
+  worker-ui-test:
+    volumes:
+      - ./backend/app:/app/app:ro
+      - ./frontend/ui-runner:/app/frontend/ui-runner:ro
+
+  worker-ui-script:
+    volumes:
+      - ./backend/app:/app/app:ro

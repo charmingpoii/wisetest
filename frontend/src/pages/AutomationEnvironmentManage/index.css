@@ -1,0 +1,4 @@
+.automation-environments-page { min-width: 0; display: grid; gap: 14px; }
+.automation-environments-card { min-width: 0; }
+.automation-environments-error { margin-bottom: 12px; }
+.automation-json-input textarea, .automation-json-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

@@ -1,0 +1,7 @@
+FROM docker:27-cli AS docker_cli
+
+FROM cc-test-backend:latest
+
+USER root
+COPY --from=docker_cli /usr/local/bin/docker /usr/local/bin/docker
+USER appuser

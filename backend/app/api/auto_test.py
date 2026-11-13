@@ -14,6 +14,9 @@ from app.core.files import resolve_managed_file
 from app.core.uploads import save_managed_upload
 from app.db.models import (
     AutoTestGenerationVersion,
+    AutoTestExecution,
+    AutoTestSchedule,
+    AutomationMemory,
     AutoTestProject,
     TestCaseRuleTemplate,
     TestCaseSkill,
@@ -23,20 +26,58 @@ from app.db.session import get_db
 from app.schemas.auto_test import (
     AutoTestProjectList,
     AutoTestProjectOut,
+    AIChangeProposalOut,
+    AIChangeRequest,
+    AutomationMemoryInput,
+    AutomationMemoryOut,
+    AutoTestScheduleCreate,
+    AutoTestScheduleOut,
+    AutoTestScheduleUpdate,
     CreateGenerationRequest,
     FilePreviewOut,
     GenerationVersionOut,
     RegenerateRequest,
+    ScriptChangesetRequest,
+    ScriptExecutionOut,
+    ScriptExecutionRequest,
     VersionList,
 )
 from app.services.api_spec_parser import ApiSpecError, parse_api_document
 from app.services.audit_service import log_audit
-from app.services.auto_test_service import delete_project
+from app.services.auto_test_service import (
+    archive_auto_test_schedule,
+    create_auto_test_schedule,
+    create_scheduled_auto_test_execution,
+    delete_project,
+    load_version_files,
+    materialize_pytest_version,
+    propose_ai_file_changes,
+    source_hash as calculate_source_hash,
+    update_auto_test_schedule,
+)
+from app.services.auto_test_storage import read_pytest_upload, validate_pytest_files
+from app.services.automation_memory_service import create_verified_memory, publish_memory, search_automation_memories
 from app.services.job_service import enqueue_job
 from app.services.skill_service import can_access_skill
+from app.services.ui_script_storage import safe_relative
+from app.services.ui_script_service import profile_for_user
 
 
 router = APIRouter(prefix="/auto-test/projects", tags=["接口测试脚本"])
+
+
+@router.get("/executions")
+def list_script_executions(
+    skip: int = 0, limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:view")),
+):
+    from app.services.ui_script_service import owned_query
+    query = owned_query(db, AutoTestExecution, current_user)
+    items = query.order_by(AutoTestExecution.created_at.desc(), AutoTestExecution.id.desc()).offset(max(skip, 0)).limit(min(max(limit, 1), 100)).all()
+    return {"code": 200, "data": {"total": query.count(), "items": [ScriptExecutionOut.model_validate(item).model_dump() for item in items]}}
+
+
 ALLOWED_DOCUMENT_EXTENSIONS = {".json", ".yaml", ".yml"}
 
 
@@ -97,6 +138,27 @@ def _get_version(db: Session, project_id: int, version_id: int) -> AutoTestGener
     return version
 
 
+def _schedule_data(db: Session, item: AutoTestSchedule) -> dict:
+    project = db.get(AutoTestProject, item.project_id)
+    version = db.get(AutoTestGenerationVersion, item.version_id)
+    from app.db.models import UITestEnvironmentProfile
+
+    environment = db.get(UITestEnvironmentProfile, item.environment_profile_id)
+    last_execution = (
+        db.query(AutoTestExecution)
+        .filter(AutoTestExecution.schedule_id == item.id)
+        .order_by(AutoTestExecution.created_at.desc())
+        .first()
+    )
+    return {
+        **AutoTestScheduleOut.model_validate(item).model_dump(),
+        "project_name": project.name if project else None,
+        "version_number": version.version_number if version else None,
+        "environment_name": environment.name if environment else None,
+        "last_execution": ScriptExecutionOut.model_validate(last_execution).model_dump() if last_execution else None,
+    }
+
+
 def _snapshot_assets(
     db: Session,
     user: User,
@@ -151,6 +213,14 @@ def _create_version(
         .order_by(AutoTestGenerationVersion.version_number.desc())
         .first()
     )
+    memory_query = " ".join([body.supplement or "", *body.selected_operation_keys])
+    memories = search_automation_memories(
+        db,
+        automation_type="api",
+        resource_type="auto_test_project",
+        resource_id=project.id,
+        query=memory_query,
+    )
     version = AutoTestGenerationVersion(
         project_id=project.id,
         version_number=(latest_number[0] if latest_number else 0) + 1,
@@ -176,6 +246,16 @@ def _create_version(
                 "content": skill.content,
             }
             for skill in skills
+        ] + [
+            {
+                "id": -memory.id,
+                "name": f"Verified experience #{memory.id}",
+                "purpose": "api_automation",
+                "category": "automation_memory",
+                "content": f"Previously verified problem: {memory.problem}\nVerified strategy: {memory.strategy}",
+                "scope": memory.scope,
+            }
+            for memory in memories
         ],
         supplement=body.supplement,
         base_version_id=body.base_version_id,
@@ -250,6 +330,80 @@ def upload_and_parse_project(
     return {"code": 200, "message": "接口文档解析完成", "data": _project_out(db, project, include_operations=True).model_dump()}
 
 
+@router.post("/import-scripts")
+def import_pytest_project(
+    request: Request,
+    file: UploadFile = File(...),
+    name: str = Form(..., min_length=1, max_length=255),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:create")),
+):
+    upload_path = None
+    try:
+        upload_root = Path(settings.UPLOAD_DIR).resolve()
+        upload_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(prefix="pytest-upload-", suffix=".tmp", dir=upload_root, delete=False) as target:
+            upload_path = Path(target.name)
+            total = 0
+            while chunk := file.file.read(65536):
+                total += len(chunk)
+                if total > 20 * 1024 * 1024:
+                    raise ValueError("Upload exceeds 20 MiB")
+                target.write(chunk)
+        files = read_pytest_upload(upload_path, file.filename or "")
+        project = AutoTestProject(
+            name=name.strip(),
+            document_type="pytest",
+            source_name=file.filename or "pytest-project",
+            source_path="",
+            source_size=total,
+            normalized_spec={"operations": []},
+            parse_warnings=[],
+            auth_schemes=[],
+            operation_count=0,
+            created_by=current_user.id,
+        )
+        db.add(project)
+        db.flush()
+        version = AutoTestGenerationVersion(
+            project_id=project.id,
+            version_number=1,
+            status="pending",
+            selected_operation_keys=[],
+            regenerate_operation_keys=[],
+            client_type="httpx",
+            auth_config={},
+            rule_snapshot=None,
+            skill_ids=[],
+            skill_snapshots=[],
+            operation_count=0,
+            created_by=current_user.id,
+        )
+        db.add(version)
+        db.flush()
+        materialize_pytest_version(db, version, files, origin="imported")
+        project.source_path = version.artifact_path
+        db.commit()
+        log_audit(
+            db,
+            current_user,
+            "create",
+            "auto_test_project",
+            resource_id=project.id,
+            resource_name=project.name,
+            detail={"document_type": "pytest", "version_id": version.id},
+            request=request,
+        )
+        return {"code": 200, "message": "Pytest script project imported", "data": _project_out(db, project, include_operations=True).model_dump()}
+    except (ValueError, OSError) as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        file.file.close()
+        if upload_path:
+            upload_path.unlink(missing_ok=True)
+
+
 @router.get("")
 def list_projects(
     skip: int = 0,
@@ -320,6 +474,103 @@ def generation_options(
             ],
         },
     }
+
+
+@router.get("/schedules")
+def list_auto_test_schedules(
+    include_archived: bool = False,
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("auto_test:view")),
+):
+    query = db.query(AutoTestSchedule)
+    if not include_archived:
+        query = query.filter(AutoTestSchedule.archived_at.is_(None))
+    items = query.order_by(AutoTestSchedule.created_at.desc()).all()
+    return {"code": 200, "data": {"total": len(items), "items": [_schedule_data(db, item) for item in items]}}
+
+
+@router.post("/schedules")
+def create_schedule(
+    body: AutoTestScheduleCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:execute")),
+):
+    profile_for_user(db, body.environment_profile_id, current_user)
+    try:
+        item = create_auto_test_schedule(db, payload=body, user_id=current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"code": 200, "message": "API test schedule created", "data": _schedule_data(db, item)}
+
+
+@router.patch("/schedules/{schedule_id}")
+def update_schedule(
+    schedule_id: int,
+    body: AutoTestScheduleUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:execute")),
+):
+    if body.environment_profile_id is not None:
+        profile_for_user(db, body.environment_profile_id, current_user)
+    try:
+        item = update_auto_test_schedule(db, schedule_id, payload=body)
+    except ValueError as exc:
+        status_code = 404 if str(exc) == "API test schedule not found" else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+    return {"code": 200, "message": "API test schedule updated", "data": _schedule_data(db, item)}
+
+
+@router.post("/schedules/{schedule_id}/run")
+def run_schedule(
+    request: Request,
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:execute")),
+):
+    schedule = db.get(AutoTestSchedule, schedule_id)
+    if not schedule or schedule.archived_at:
+        raise HTTPException(status_code=404, detail="API test schedule not found")
+    profile_for_user(db, schedule.environment_profile_id, current_user)
+    try:
+        execution = create_scheduled_auto_test_execution(db, schedule, created_by=current_user.id)
+        db.commit()
+        db.refresh(execution)
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    job = enqueue_job(
+        db,
+        "auto_test.execute_project",
+        {"execution_id": execution.id},
+        created_by=current_user.id,
+        max_attempts=1,
+        run_inline=False,
+        dedupe_key=f"auto_test.execute_project:{execution.id}",
+    )
+    log_audit(
+        db,
+        current_user,
+        "execute",
+        "auto_test_schedule",
+        resource_id=schedule.id,
+        resource_name=schedule.name,
+        detail={"execution_id": execution.id},
+        request=request,
+    )
+    return {"code": 200, "message": "Scheduled API test queued", "data": {**ScriptExecutionOut.model_validate(execution).model_dump(), "job_id": job.id}}
+
+
+@router.delete("/schedules/{schedule_id}")
+def delete_schedule(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:execute")),
+):
+    try:
+        item = archive_auto_test_schedule(db, schedule_id, user_id=current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"code": 200, "message": "API test schedule archived", "data": _schedule_data(db, item)}
 
 
 @router.get("/{project_id}")
@@ -450,6 +701,208 @@ def regenerate_version(
         request=request,
     )
     return {"code": 200, "message": "定向重生成任务已提交", "data": GenerationVersionOut.model_validate(version).model_dump()}
+
+
+@router.post("/{project_id}/versions/{version_id}/changesets")
+def apply_script_changeset(
+    request: Request,
+    project_id: int,
+    version_id: int,
+    body: ScriptChangesetRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:create")),
+):
+    project = _get_project(db, project_id)
+    base = _get_version(db, project_id, version_id)
+    if base.status not in {"completed", "generated_with_warnings"} or not base.artifact_path:
+        raise HTTPException(status_code=400, detail="Only a validated script version can be edited")
+    try:
+        files = load_version_files(base)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if project.document_type != "pytest":
+        files.pop("generation_manifest.json", None)
+    source_hash = (base.generation_manifest or {}).get("source_hash") or calculate_source_hash(files)
+    if source_hash != body.expected_source_hash:
+        raise HTTPException(status_code=409, detail="The source version changed; refresh before applying this changeset")
+    try:
+        for change in body.changes:
+            path = safe_relative(change.path)
+            if project.document_type != "pytest" and path == "generation_manifest.json":
+                raise ValueError("The generated manifest is read-only")
+            if change.content is None:
+                files.pop(path, None)
+            else:
+                files[path] = change.content
+        strict_requirements = project.document_type == "pytest"
+        files = validate_pytest_files(files, strict_requirements=strict_requirements)
+        if calculate_source_hash(files) == source_hash:
+            raise ValueError("Changeset does not change the source")
+        db.query(AutoTestProject).filter(AutoTestProject.id == project.id).with_for_update().one()
+        latest_number = (
+            db.query(AutoTestGenerationVersion.version_number)
+            .filter(AutoTestGenerationVersion.project_id == project.id)
+            .order_by(AutoTestGenerationVersion.version_number.desc())
+            .first()
+        )
+        version = AutoTestGenerationVersion(
+            project_id=project.id,
+            version_number=(latest_number[0] if latest_number else 0) + 1,
+            status="pending",
+            selected_operation_keys=[],
+            regenerate_operation_keys=[],
+            client_type=base.client_type,
+            auth_config=base.auth_config or {},
+            rule_snapshot=base.rule_snapshot,
+            skill_ids=base.skill_ids or [],
+            skill_snapshots=base.skill_snapshots or [],
+            supplement=body.description,
+            base_version_id=base.id,
+            operation_count=0,
+            created_by=current_user.id,
+        )
+        db.add(version)
+        db.flush()
+        version = materialize_pytest_version(
+            db,
+            version,
+            files,
+            origin="edited",
+            strict_requirements=strict_requirements,
+        )
+        log_audit(
+            db,
+            current_user,
+            "update",
+            "auto_test_project",
+            resource_id=project.id,
+            resource_name=project.name,
+            detail={"version_id": version.id, "base_version_id": base.id},
+            request=request,
+        )
+        return {"code": 200, "message": "Script changeset applied", "data": GenerationVersionOut.model_validate(version).model_dump()}
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/{project_id}/versions/{version_id}/ai-changes")
+def propose_ai_changes(
+    project_id: int,
+    version_id: int,
+    body: AIChangeRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("auto_test:generate")),
+):
+    project = _get_project(db, project_id)
+    version = _get_version(db, project_id, version_id)
+    if version.status not in {"completed", "generated_with_warnings"} or not version.artifact_path:
+        raise HTTPException(status_code=400, detail="Only a validated script version can be changed by AI")
+    try:
+        proposal = propose_ai_file_changes(db, project=project, version=version, prompt=body.prompt)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"code": 200, "message": "AI changeset is ready for review", "data": AIChangeProposalOut.model_validate(proposal).model_dump()}
+
+
+@router.post("/{project_id}/versions/{version_id}/executions")
+def create_script_execution(
+    request: Request,
+    project_id: int,
+    version_id: int,
+    body: ScriptExecutionRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:execute")),
+):
+    project = _get_project(db, project_id)
+    version = _get_version(db, project_id, version_id)
+    if version.status not in {"completed", "generated_with_warnings"} or not version.artifact_path:
+        raise HTTPException(status_code=400, detail="Only a validated script version can be executed")
+    profile = profile_for_user(db, body.environment_profile_id, current_user)
+    if profile.archived_at:
+        raise HTTPException(status_code=400, detail="Archived environments cannot be used")
+    execution = AutoTestExecution(
+        project_id=project.id,
+        version_id=version.id,
+        environment_profile_id=profile.id,
+        status="queued",
+        timeout_seconds=body.timeout_seconds,
+        aggregate={},
+        result={},
+        created_by=current_user.id,
+    )
+    db.add(execution)
+    db.commit()
+    db.refresh(execution)
+    job = enqueue_job(
+        db,
+        "auto_test.execute_project",
+        {"execution_id": execution.id},
+        created_by=current_user.id,
+        max_attempts=1,
+        run_inline=False,
+        dedupe_key=f"auto_test.execute_project:{execution.id}",
+    )
+    log_audit(db, current_user, "execute", "auto_test_project", resource_id=project.id, resource_name=project.name, detail={"version_id": version.id, "execution_id": execution.id}, request=request)
+    return {"code": 200, "message": "API test execution queued", "data": {**ScriptExecutionOut.model_validate(execution).model_dump(), "job_id": job.id}}
+
+
+@router.get("/{project_id}/executions/{execution_id}")
+def get_script_execution(
+    project_id: int,
+    execution_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("auto_test:view")),
+):
+    execution = db.query(AutoTestExecution).filter(AutoTestExecution.id == execution_id, AutoTestExecution.project_id == project_id).first()
+    if not execution:
+        raise HTTPException(status_code=404, detail="API test execution not found")
+    return {"code": 200, "data": ScriptExecutionOut.model_validate(execution).model_dump()}
+
+
+@router.post("/{project_id}/executions/{execution_id}/memory")
+def remember_script_execution(
+    project_id: int,
+    execution_id: int,
+    body: AutomationMemoryInput,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:execute")),
+):
+    project = _get_project(db, project_id)
+    execution = db.query(AutoTestExecution).filter(AutoTestExecution.id == execution_id, AutoTestExecution.project_id == project_id).first()
+    if not execution:
+        raise HTTPException(status_code=404, detail="API test execution not found")
+    try:
+        memory = create_verified_memory(db, execution=execution, project=project, user=current_user, problem=body.problem, strategy=body.strategy)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"code": 200, "message": "Verified experience saved", "data": AutomationMemoryOut.model_validate(memory).model_dump()}
+
+
+@router.get("/{project_id}/memories")
+def list_project_memories(
+    project_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(check_permission("auto_test:view")),
+):
+    _get_project(db, project_id)
+    items = search_automation_memories(db, automation_type="api", resource_type="auto_test_project", resource_id=project_id, query="", limit=100)
+    return {"code": 200, "data": {"items": [AutomationMemoryOut.model_validate(item).model_dump() for item in items]}}
+
+
+@router.post("/{project_id}/memories/{memory_id}/publish")
+def publish_project_memory(
+    project_id: int,
+    memory_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("automation_memory:publish")),
+):
+    _get_project(db, project_id)
+    memory = db.query(AutomationMemory).filter(AutomationMemory.id == memory_id, AutomationMemory.resource_type == "auto_test_project", AutomationMemory.resource_id == project_id).first()
+    if not memory:
+        raise HTTPException(status_code=404, detail="Automation memory not found")
+    memory = publish_memory(db, memory, user=current_user)
+    return {"code": 200, "message": "Experience published to the team", "data": AutomationMemoryOut.model_validate(memory).model_dump()}
 
 
 @router.get("/{project_id}/versions/{version_id}/files/{file_id}")

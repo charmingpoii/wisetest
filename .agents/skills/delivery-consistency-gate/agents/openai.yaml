@@ -1,0 +1,4 @@
+interface:
+  display_name: "Delivery Consistency Gate"
+  short_description: "Verify source, builds, ports, and live UI stay aligned"
+  default_prompt: "Use $delivery-consistency-gate to verify the current build, deployed ports, and user-visible feature structure before I demo it."

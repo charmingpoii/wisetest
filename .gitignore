@@ -18,6 +18,8 @@ backend/uploads-test/
 backend/*tests*.txt
 backend/test_*.txt
 backend/test_*.log
+backend/api.*.log
+/docker-ui-build.*.log
 *.dump
 
 # ===== Node / 前端 =====
@@ -27,6 +29,10 @@ frontend/dist/
 frontend/.vite/
 frontend/test-results/
 frontend/build_output*.txt
+frontend/.tmp-ui-*/
+frontend/.playwright-mcp/
+frontend/ui-vite.*.log
+frontend/ui-runner/*-snapshots/
 npm-debug.log*
 yarn-error.log*
 .tmp_ui_audit/
@@ -61,3 +67,8 @@ otherfile/
 /projects/
 /multi_agent_workflow_final.pdf
 /多Agent协同工作流组会分享.md
+
+# Local automation scratch files and browser artifacts
+/.tmp-*
+/.pytest-tmp-*/
+/.playwright-mcp/

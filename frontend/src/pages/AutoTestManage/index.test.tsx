@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 
 import { useAuthStore } from '@/stores/authStore';
 import AutoTestManage from './index';
@@ -45,6 +46,8 @@ const api = vi.hoisted(() => ({
 
 vi.mock('@/api/autoTest', () => api);
 
+const renderPage = () => render(<MemoryRouter initialEntries={['/auto-test/projects']}><AutoTestManage /></MemoryRouter>);
+
 describe('AutoTestManage', () => {
   afterEach(() => cleanup());
 
@@ -66,7 +69,7 @@ describe('AutoTestManage', () => {
   });
 
   it('lists projects and opens the version detail state', async () => {
-    render(<AutoTestManage />);
+    renderPage();
     expect(await screen.findByText('订单接口脚本')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /查看/ }));
     await waitFor(() => expect(api.getProject).toHaveBeenCalledWith(7));
@@ -74,9 +77,9 @@ describe('AutoTestManage', () => {
   });
 
   it('uploads, parses and confirms selected operations in the wizard', async () => {
-    const { container } = render(<AutoTestManage />);
+    const { container } = renderPage();
     await screen.findByText('订单接口脚本');
-    fireEvent.click(screen.getByRole('button', { name: /新建脚本项目/ }));
+    fireEvent.click(screen.getByRole('button', { name: /AI 生成脚本/ }));
     expect(await screen.findByText(/最大 1 MB/)).toBeInTheDocument();
     fireEvent.change(screen.getByPlaceholderText('例如：订单服务接口测试'), { target: { value: '订单接口脚本' } });
     const input = container.querySelector('input[type="file"]') as HTMLInputElement;
@@ -132,7 +135,7 @@ describe('AutoTestManage', () => {
       }],
     });
 
-    render(<AutoTestManage />);
+    renderPage();
     await screen.findByText('订单接口脚本');
     fireEvent.click(screen.getByRole('button', { name: /查看/ }));
     expect(await screen.findByText('AI 场景优化')).toBeInTheDocument();

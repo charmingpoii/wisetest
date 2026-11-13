@@ -51,7 +51,7 @@ export default function PdfViewer({ data, targetPage, highlightText }: PdfViewer
     task.promise.then((loaded) => {
       if (!active) return;
       setPdf(loaded);
-      setPage(Math.min(Math.max(targetPage || 1, 1), loaded.numPages));
+      setPage(1);
     });
     return () => {
       active = false;

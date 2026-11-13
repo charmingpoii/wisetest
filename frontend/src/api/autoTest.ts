@@ -30,7 +30,7 @@ export interface ParseWarning {
 export interface AutoTestProject {
   id: number;
   name: string;
-  document_type: 'openapi' | 'postman';
+  document_type: 'openapi' | 'postman' | 'pytest';
   source_name: string;
   source_size: number;
   operation_count: number;
@@ -50,6 +50,7 @@ export interface ManifestFile {
   path: string;
   size: number;
   language: string;
+  sha256?: string;
 }
 
 export interface AiBatchDiagnostic {
@@ -88,6 +89,8 @@ export interface GenerationVersion {
     deduplication?: { removed_scenarios: number };
     validation: ValidationResult;
     selected_operation_keys: string[];
+    origin?: 'generated' | 'imported' | 'edited';
+    source_hash?: string;
   };
   validation_results?: ValidationResult;
   operation_count: number;
@@ -102,6 +105,64 @@ export interface ValidationResult {
   status: 'passed' | 'failed';
   issues: { severity: string; code: string; file?: string; line?: number; message: string; operation_key?: string }[];
   summary: { python_files: number; tests: number; operations: number; covered_operations: number };
+}
+
+export interface AutoTestExecution {
+  id: number;
+  project_id: number;
+  version_id: number;
+  environment_profile_id: number;
+  schedule_id?: number;
+  status: string;
+  timeout_seconds: number;
+  aggregate: { total?: number; passed?: number; failed?: number };
+  result: { exit_code?: number; duration?: number; logs?: string };
+  error_category?: string;
+  started_at?: string;
+  finished_at?: string;
+  created_at: string;
+  job_id?: number;
+}
+
+export interface AutoTestSchedule {
+  id: number;
+  project_id: number;
+  version_id: number;
+  environment_profile_id: number;
+  name: string;
+  schedule: string;
+  interval_seconds: number;
+  timezone: string;
+  timeout_seconds: number;
+  enabled: boolean;
+  next_run_at?: string;
+  last_run_at?: string;
+  archived_at?: string;
+  created_at: string;
+  updated_at: string;
+  project_name?: string;
+  version_number?: number;
+  environment_name?: string;
+  last_execution?: AutoTestExecution;
+}
+
+export interface AutoTestSchedulePayload {
+  project_id: number;
+  version_id: number;
+  environment_profile_id: number;
+  name: string;
+  schedule: string;
+  timezone: string;
+  timeout_seconds: number;
+  enabled: boolean;
+}
+
+export interface AIChangeProposal {
+  explanation: string;
+  expected_source_hash: string;
+  changes: Array<{ path: string; content: string | null; reason: string }>;
+  validation: ValidationResult;
+  memories_used: number[];
 }
 
 export interface AuthEnvironmentConfig {
@@ -146,6 +207,13 @@ export const uploadProject = (file: File, name: string): Promise<AutoTestProject
   return request.post('/auto-test/projects', form);
 };
 
+export const importPytestProject = (file: File, name: string): Promise<AutoTestProject> => {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('name', name);
+  return request.post('/auto-test/projects/import-scripts', form);
+};
+
 export const getProject = (id: number): Promise<AutoTestProject> =>
   request.get(`/auto-test/projects/${id}`);
 
@@ -174,6 +242,44 @@ export const previewVersionFile = (
   fileId: string
 ): Promise<{ id: string; path: string; language: string; size: number; content: string }> =>
   request.get(`/auto-test/projects/${projectId}/versions/${versionId}/files/${fileId}`);
+
+export const applyScriptChangeset = (
+  projectId: number,
+  versionId: number,
+  data: { expected_source_hash: string; description?: string; changes: Array<{ path: string; content: string | null }> },
+): Promise<GenerationVersion> =>
+  request.post(`/auto-test/projects/${projectId}/versions/${versionId}/changesets`, data);
+
+export const executeVersion = (
+  projectId: number,
+  versionId: number,
+  data: { environment_profile_id: number; timeout_seconds: number },
+): Promise<AutoTestExecution> =>
+  request.post(`/auto-test/projects/${projectId}/versions/${versionId}/executions`, data);
+
+export const getExecution = (projectId: number, executionId: number): Promise<AutoTestExecution> =>
+  request.get(`/auto-test/projects/${projectId}/executions/${executionId}`);
+
+export const listAutoTestExecutions = (): Promise<{ total: number; items: AutoTestExecution[] }> =>
+  request.get('/auto-test/projects/executions');
+
+export const listAutoTestSchedules = (includeArchived = false): Promise<{ total: number; items: AutoTestSchedule[] }> =>
+  request.get('/auto-test/projects/schedules', { params: { include_archived: includeArchived } });
+
+export const createAutoTestSchedule = (data: AutoTestSchedulePayload): Promise<AutoTestSchedule> =>
+  request.post('/auto-test/projects/schedules', data);
+
+export const updateAutoTestSchedule = (id: number, data: Partial<Omit<AutoTestSchedulePayload, 'project_id'>>): Promise<AutoTestSchedule> =>
+  request.patch(`/auto-test/projects/schedules/${id}`, data);
+
+export const runAutoTestSchedule = (id: number): Promise<AutoTestExecution> =>
+  request.post(`/auto-test/projects/schedules/${id}/run`);
+
+export const archiveAutoTestSchedule = (id: number): Promise<AutoTestSchedule> =>
+  request.delete(`/auto-test/projects/schedules/${id}`);
+
+export const proposeAIChanges = (projectId: number, versionId: number, prompt: string): Promise<AIChangeProposal> =>
+  request.post(`/auto-test/projects/${projectId}/versions/${versionId}/ai-changes`, { prompt });
 
 export const downloadVersion = (projectId: number, versionId: number): Promise<Blob> =>
   request.get(`/auto-test/projects/${projectId}/versions/${versionId}/download`, { responseType: 'blob' });

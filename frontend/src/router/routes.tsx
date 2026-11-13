@@ -15,12 +15,16 @@ const RuleTemplateManage = lazy(() => import('@/pages/RuleTemplateManage'));
 const SkillManage = lazy(() => import('@/pages/SkillManage'));
 const AuditLogManage = lazy(() => import('@/pages/AuditLogManage'));
 const AutoTestManage = lazy(() => import('@/pages/AutoTestManage'));
+const UITestManage = lazy(() => import('@/pages/UITestManage'));
+const LoadTestPlanning = lazy(() => import('@/pages/LoadTestPlanning'));
+const AutomationExecutionRecords = lazy(() => import('@/pages/AutomationExecutionRecords'));
+const AutomationEnvironmentManage = lazy(() => import('@/pages/AutomationEnvironmentManage'));
 
 export interface RouteConfig {
   path: string;
   element: React.ReactNode;
   title?: string;
-  permission?: string;
+  permission?: string | string[];
   children?: RouteConfig[];
 }
 
@@ -117,8 +121,32 @@ export const privateRoutes: RouteConfig[] = [
   {
     path: '/auto-test/projects',
     element: <AutoTestManage />,
-    title: '接口测试脚本',
+    title: '接口自动化',
     permission: 'auto_test:view',
+  },
+  {
+    path: '/auto-test/ui',
+    element: <UITestManage />,
+    title: 'UI 自动化',
+    permission: 'ui_test:view',
+  },
+  {
+    path: '/auto-test/load',
+    element: <LoadTestPlanning />,
+    title: '压力测试',
+    permission: 'auto_test:view',
+  },
+  {
+    path: '/auto-test/executions',
+    element: <AutomationExecutionRecords />,
+    title: '执行记录',
+    permission: ['auto_test:view', 'ui_test:view'],
+  },
+  {
+    path: '/auto-test/environments',
+    element: <AutomationEnvironmentManage />,
+    title: '环境配置',
+    permission: 'ui_test:environment_manage',
   },
   {
     path: '/auto-test/reports',

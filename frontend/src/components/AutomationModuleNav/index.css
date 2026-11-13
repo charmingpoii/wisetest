@@ -1,0 +1,92 @@
+.automation-module-nav {
+  margin: -4px 0 12px;
+  background: #fff;
+  border: 1px solid #dfe3e8;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.automation-module-topbar {
+  min-height: 46px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  border-bottom: 1px solid #edf0f3;
+}
+
+.automation-module-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #263444;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.automation-module-mark {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: #fff;
+  background: #1f5fae;
+  font-size: 11px;
+}
+
+.automation-module-links {
+  min-height: 42px;
+  padding: 0 16px;
+  display: flex;
+  align-items: stretch;
+  gap: 26px;
+  overflow-x: auto;
+}
+
+.automation-module-links button {
+  min-width: max-content;
+  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #667080;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+
+.automation-module-links button:hover,
+.automation-module-links button.active {
+  color: #174f96;
+}
+
+.automation-module-links button.active {
+  border-bottom-color: #2874c6;
+  font-weight: 700;
+}
+
+.automation-module-links small {
+  padding: 2px 5px;
+  border-radius: 3px;
+  color: #6f7885;
+  background: #eef1f4;
+  font-size: 9px;
+}
+
+.automation-module-context {
+  color: #7a8491;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .automation-module-topbar { align-items: flex-start; flex-direction: column; gap: 4px; padding-block: 10px; }
+  .automation-module-context { white-space: normal; }
+  .automation-module-links { width: 100%; min-height: 44px; }
+}

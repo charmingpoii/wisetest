@@ -4,7 +4,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
-DocumentType = Literal["openapi", "postman"]
+DocumentType = Literal["openapi", "postman", "pytest"]
 ClientType = Literal["httpx", "requests"]
 AuthType = Literal["none", "bearer", "basic", "api_key", "custom_header"]
 
@@ -88,6 +88,139 @@ class CreateGenerationRequest(BaseModel):
 class RegenerateRequest(BaseModel):
     selected_operation_keys: list[str] = Field(min_length=1)
     supplement: Optional[str] = Field(default=None, max_length=5000)
+
+
+class ScriptFileChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(min_length=1, max_length=1000)
+    content: str | None = Field(default=None, max_length=1048576)
+
+
+class ScriptChangesetRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_source_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    changes: list[ScriptFileChange] = Field(min_length=1, max_length=100)
+    description: Optional[str] = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def unique_paths(self):
+        paths = [change.path.casefold() for change in self.changes]
+        if len(paths) != len(set(paths)):
+            raise ValueError("A changeset cannot modify the same path twice")
+        return self
+
+
+class ScriptExecutionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    environment_profile_id: int
+    timeout_seconds: int = Field(default=300, ge=10, le=1800)
+
+
+class ScriptExecutionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    version_id: int
+    environment_profile_id: int
+    schedule_id: Optional[int] = None
+    status: str
+    timeout_seconds: int
+    aggregate: dict[str, Any]
+    result: dict[str, Any]
+    artifact_path: Optional[str] = None
+    error_category: Optional[str] = None
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class AutoTestScheduleCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project_id: int
+    version_id: int
+    environment_profile_id: int
+    name: str = Field(min_length=1, max_length=255)
+    schedule: str = Field(pattern=r"^@every\s+\d+$", max_length=255)
+    timezone: str = Field(default="Asia/Shanghai", min_length=1, max_length=80)
+    timeout_seconds: int = Field(default=300, ge=10, le=1800)
+    enabled: bool = True
+
+
+class AutoTestScheduleUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    version_id: Optional[int] = None
+    environment_profile_id: Optional[int] = None
+    schedule: Optional[str] = Field(default=None, pattern=r"^@every\s+\d+$", max_length=255)
+    timezone: Optional[str] = Field(default=None, min_length=1, max_length=80)
+    timeout_seconds: Optional[int] = Field(default=None, ge=10, le=1800)
+    enabled: Optional[bool] = None
+
+
+class AutoTestScheduleOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    project_id: int
+    version_id: int
+    environment_profile_id: int
+    name: str
+    schedule: str
+    interval_seconds: int
+    timezone: str
+    timeout_seconds: int
+    enabled: bool
+    next_run_at: Optional[datetime] = None
+    last_run_at: Optional[datetime] = None
+    archived_at: Optional[datetime] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AutomationMemoryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    problem: str = Field(min_length=3, max_length=4000)
+    strategy: str = Field(min_length=3, max_length=8000)
+
+
+class AutomationMemoryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    automation_type: str
+    scope: str
+    resource_type: str
+    resource_id: int
+    source_version_id: int
+    source_execution_id: int
+    problem: str
+    strategy: str
+    verification: dict[str, Any]
+    vector_status: str
+    published_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class AIChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str = Field(min_length=3, max_length=8000)
+
+
+class AIFileChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    path: str = Field(min_length=1, max_length=1000)
+    content: str | None = Field(default=None, max_length=1048576)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class AIChangeProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    explanation: str = Field(min_length=1, max_length=4000)
+    changes: list[AIFileChange] = Field(min_length=1, max_length=30)
+
+
+class AIChangeProposalOut(AIChangeProposal):
+    expected_source_hash: str
+    validation: dict[str, Any]
+    memories_used: list[int] = Field(default_factory=list)
 
 
 class AutoTestProjectOut(BaseModel):

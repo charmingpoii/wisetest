@@ -724,6 +724,418 @@ class AutoTestGenerationVersion(Base):
     )
 
 
+class AutoTestExecution(Base):
+    __tablename__ = "auto_test_executions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("auto_test_projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_id = Column(Integer, ForeignKey("auto_test_generation_versions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    environment_profile_id = Column(Integer, ForeignKey("ui_test_environment_profiles.id", ondelete="RESTRICT"), nullable=False, index=True)
+    schedule_id = Column(Integer, ForeignKey("auto_test_schedules.id", ondelete="SET NULL"), nullable=True, index=True)
+    status = Column(String(40), nullable=False, default="queued", index=True)
+    timeout_seconds = Column(Integer, nullable=False, default=300)
+    aggregate = Column(JSON, nullable=False, default=dict)
+    result = Column(JSON, nullable=False, default=dict)
+    artifact_path = Column(String(1000), nullable=True)
+    error_category = Column(String(80), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+    __table_args__ = (
+        Index("idx_auto_test_execution_project_created", "project_id", "created_at"),
+        Index("idx_auto_test_execution_version_status", "version_id", "status"),
+    )
+
+
+class AutoTestSchedule(Base):
+    __tablename__ = "auto_test_schedules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    project_id = Column(Integer, ForeignKey("auto_test_projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_id = Column(Integer, ForeignKey("auto_test_generation_versions.id", ondelete="RESTRICT"), nullable=False, index=True)
+    environment_profile_id = Column(Integer, ForeignKey("ui_test_environment_profiles.id", ondelete="RESTRICT"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    schedule = Column(String(255), nullable=False)
+    interval_seconds = Column(Integer, nullable=False)
+    timezone = Column(String(80), nullable=False, default="Asia/Shanghai")
+    timeout_seconds = Column(Integer, nullable=False, default=300)
+    enabled = Column(Boolean, nullable=False, default=True)
+    next_run_at = Column(DateTime, nullable=True, index=True)
+    last_run_at = Column(DateTime, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    archived_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    archived_at = Column(DateTime, nullable=True, index=True)
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+    __table_args__ = (
+        Index("idx_auto_test_schedule_due", "enabled", "next_run_at"),
+        Index("idx_auto_test_schedule_project_created", "project_id", "created_at"),
+    )
+
+
+class AutomationMemory(Base):
+    __tablename__ = "automation_memories"
+
+    id = Column(Integer, primary_key=True, index=True)
+    automation_type = Column(String(20), nullable=False, index=True)
+    scope = Column(String(20), nullable=False, default="project", index=True)
+    resource_type = Column(String(30), nullable=False)
+    resource_id = Column(Integer, nullable=False, index=True)
+    source_version_id = Column(Integer, nullable=False)
+    source_execution_id = Column(Integer, nullable=False)
+    problem = Column(Text, nullable=False)
+    strategy = Column(Text, nullable=False)
+    verification = Column(JSON, nullable=False, default=dict)
+    vector_status = Column(String(30), nullable=False, default="pending")
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    published_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    published_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+    __table_args__ = (
+        Index("idx_automation_memory_resource", "resource_type", "resource_id", "scope"),
+        UniqueConstraint("resource_type", "source_execution_id", name="uq_automation_memory_execution"),
+    )
+
+
+class UITestScenario(Base):
+    """A natural-language UI testing scenario submitted against one URL."""
+
+    __tablename__ = "ui_test_scenarios"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    url = Column(String(2000), nullable=False)
+    scenario_description = Column(Text, nullable=False)
+    status = Column(String(40), nullable=False, default="draft")
+    revision = Column(Integer, nullable=False, default=1)
+    environment = Column(JSON, nullable=False, default=dict)
+    auth_credentials_encrypted = Column(Text, nullable=True)
+    recipients = Column(JSON, nullable=False, default=list)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    archived_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    archived_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+    creator = relationship("User", foreign_keys=[created_by])
+    archiver = relationship("User", foreign_keys=[archived_by])
+    cases = relationship("UITestCase", back_populates="scenario", cascade="all, delete-orphan")
+    execution_tasks = relationship("UITestExecutionTask", back_populates="scenario", cascade="all, delete-orphan")
+
+    @property
+    def has_credentials(self) -> bool:
+        return bool(self.auth_credentials_encrypted)
+
+    __table_args__ = (
+        Index("idx_ui_test_scenarios_created_by", "created_by"),
+        Index("idx_ui_test_scenarios_status", "status"),
+        Index("idx_ui_test_scenarios_archived_at", "archived_at"),
+    )
+
+
+class UITestCase(Base):
+    __tablename__ = "ui_test_cases"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # Generated-manifest tasks use a scenario; imported Playwright scripts do not.
+    scenario_id = Column(Integer, ForeignKey("ui_test_scenarios.id", ondelete="CASCADE"), nullable=True, index=True)
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    ordinal = Column(Integer, nullable=False, default=0)
+    scenario_revision = Column(Integer, nullable=False, default=1)
+    status = Column(String(40), nullable=False, default="draft")
+    approved_version_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+    scenario = relationship("UITestScenario", back_populates="cases")
+    versions = relationship("UITestCaseVersion", back_populates="case", cascade="all, delete-orphan", order_by="UITestCaseVersion.version_number")
+
+    __table_args__ = (
+        Index("idx_ui_test_cases_scenario_ordinal", "scenario_id", "ordinal"),
+        Index("idx_ui_test_cases_scenario_revision", "scenario_id", "scenario_revision"),
+    )
+
+
+class UITestCaseVersion(Base):
+    __tablename__ = "ui_test_case_versions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_id = Column(Integer, ForeignKey("ui_test_cases.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_number = Column(Integer, nullable=False)
+    status = Column(String(40), nullable=False, default="review_pending")
+    manifest = Column(JSON, nullable=False, default=dict)
+    source_code = Column(Text, nullable=False, default="")
+    schema_version = Column(String(30), nullable=False, default="1")
+    source_hash = Column(String(64), nullable=True)
+    generator = Column(String(100), nullable=True)
+    model = Column(String(100), nullable=True)
+    validation_results = Column(JSON, nullable=False, default=dict)
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+    case = relationship("UITestCase", back_populates="versions")
+    reviewer = relationship("User", foreign_keys=[reviewed_by])
+    creator = relationship("User", foreign_keys=[created_by])
+    checkpoints = relationship("UITestCheckpoint", back_populates="case_version", cascade="all, delete-orphan")
+    baselines = relationship("UITestBaseline", back_populates="case_version", cascade="all, delete-orphan")
+
+    __table_args__ = (Index("uq_ui_test_case_version", "case_id", "version_number", unique=True),)
+
+
+class UITestCheckpoint(Base):
+    __tablename__ = "ui_test_checkpoints"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_version_id = Column(Integer, ForeignKey("ui_test_case_versions.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(255), nullable=False)
+    step_index = Column(Integer, nullable=False, default=0)
+    assertion_type = Column(String(30), nullable=False, default="screenshot")
+    expected = Column(Text, nullable=True)
+    mask = Column(JSON, nullable=False, default=list)
+    wait_strategy = Column(JSON, nullable=False, default=dict)
+    pixel_threshold = Column(Integer, nullable=False, default=0)
+    semantic_prompt = Column(Text, nullable=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, default=utc_now)
+
+    case_version = relationship("UITestCaseVersion", back_populates="checkpoints")
+
+
+class UITestBaseline(Base):
+    __tablename__ = "ui_test_baselines"
+
+    id = Column(Integer, primary_key=True, index=True)
+    case_version_id = Column(Integer, ForeignKey("ui_test_case_versions.id", ondelete="CASCADE"), nullable=False, index=True)
+    checkpoint_id = Column(Integer, ForeignKey("ui_test_checkpoints.id", ondelete="CASCADE"), nullable=False)
+    viewport = Column(JSON, nullable=False, default=dict)
+    locale = Column(String(30), nullable=False, default="zh-CN")
+    timezone = Column(String(80), nullable=False, default="Asia/Shanghai")
+    browser_fingerprint = Column(String(255), nullable=False, default="chromium")
+    artifact_path = Column(String(1000), nullable=True)
+    sha256 = Column(String(64), nullable=True)
+    status = Column(String(30), nullable=False, default="pending")
+    approved_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+
+    case_version = relationship("UITestCaseVersion", back_populates="baselines")
+    checkpoint = relationship("UITestCheckpoint")
+    approver = relationship("User", foreign_keys=[approved_by])
+
+
+class UITestExecutionTask(Base):
+    __tablename__ = "ui_test_execution_tasks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    # A schedule pins either a scenario revision or an imported script version.
+    scenario_id = Column(Integer, ForeignKey("ui_test_scenarios.id", ondelete="CASCADE"), nullable=True, index=True)
+    schedule_id = Column(Integer, ForeignKey("ui_test_schedules.id", ondelete="SET NULL"), nullable=True, index=True)
+    script_version_id = Column(Integer, ForeignKey("ui_test_script_versions.id", ondelete="RESTRICT"), nullable=True, index=True)
+    environment_profile_id = Column(Integer, ForeignKey("ui_test_environment_profiles.id", ondelete="RESTRICT"), nullable=True, index=True)
+    name = Column(String(255), nullable=False)
+    case_version_ids = Column(JSON, nullable=False, default=list)
+    status = Column(String(40), nullable=False, default="queued")
+    trigger = Column(String(30), nullable=False, default="manual")
+    schedule = Column(String(255), nullable=True)
+    runner_config = Column(JSON, nullable=False, default=dict)
+    aggregate = Column(JSON, nullable=False, default=dict)
+    report_path = Column(String(1000), nullable=True)
+    report_url = Column(String(1000), nullable=True)
+    notification_status = Column(String(30), nullable=False, default="pending")
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+    scenario = relationship("UITestScenario", back_populates="execution_tasks")
+    schedule_ref = relationship("UITestSchedule", back_populates="execution_tasks")
+    creator = relationship("User", foreign_keys=[created_by])
+    case_runs = relationship("UITestCaseRun", back_populates="task", cascade="all, delete-orphan")
+    notification = relationship("UITestNotificationOutbox", back_populates="task", uselist=False, cascade="all, delete-orphan")
+
+
+class UITestSchedule(Base):
+    __tablename__ = "ui_test_schedules"
+
+    id = Column(Integer, primary_key=True, index=True)
+    scenario_id = Column(Integer, ForeignKey("ui_test_scenarios.id", ondelete="CASCADE"), nullable=True, index=True)
+    script_version_id = Column(Integer, ForeignKey("ui_test_script_versions.id", ondelete="RESTRICT"), nullable=True, index=True)
+    environment_profile_id = Column(Integer, ForeignKey("ui_test_environment_profiles.id", ondelete="RESTRICT"), nullable=True, index=True)
+    environment_profile_revision = Column(Integer, nullable=True)
+    name = Column(String(255), nullable=False)
+    case_version_ids = Column(JSON, nullable=False, default=list)
+    runner_config = Column(JSON, nullable=False, default=dict)
+    schedule = Column(String(255), nullable=False)
+    interval_seconds = Column(Integer, nullable=True)
+    timezone = Column(String(80), nullable=False, default="Asia/Shanghai")
+    recipients = Column(JSON, nullable=False, default=list)
+    enabled = Column(Boolean, nullable=False, default=True)
+    next_run_at = Column(DateTime, nullable=True, index=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    archived_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    archived_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+    scenario = relationship("UITestScenario")
+    creator = relationship("User", foreign_keys=[created_by])
+    archiver = relationship("User", foreign_keys=[archived_by])
+    execution_tasks = relationship("UITestExecutionTask", back_populates="schedule_ref")
+
+    __table_args__ = (Index("idx_ui_test_schedules_archived_at", "archived_at"),)
+
+
+class UITestScriptAsset(Base):
+    __tablename__ = "ui_test_script_assets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    source_type = Column(String(40), nullable=False)
+    status = Column(String(40), nullable=False, default="draft")
+    approved_version_id = Column(Integer, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    archived_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    archived_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+    creator = relationship("User", foreign_keys=[created_by])
+    versions = relationship("UITestScriptVersion", back_populates="asset", cascade="all, delete-orphan", order_by="UITestScriptVersion.version_number")
+
+
+class UITestScriptVersion(Base):
+    __tablename__ = "ui_test_script_versions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    asset_id = Column(Integer, ForeignKey("ui_test_script_assets.id", ondelete="CASCADE"), nullable=False, index=True)
+    version_number = Column(Integer, nullable=False)
+    source_type = Column(String(40), nullable=False)
+    execution_mode = Column(String(30), nullable=False, default="standard", server_default="standard")
+    status = Column(String(40), nullable=False, default="draft", index=True)
+    entrypoint = Column(String(1000), nullable=False)
+    config_path = Column(String(1000), nullable=True)
+    bundle_path = Column(String(1000), nullable=False)
+    source_hash = Column(String(64), nullable=False, index=True)
+    dependency_lock_hash = Column(String(64), nullable=True)
+    dependency_snapshot = Column(JSON, nullable=False, default=dict)
+    validation_results = Column(JSON, nullable=False, default=dict)
+    file_manifest = Column(JSON, nullable=False, default=list)
+    install_scripts_approved = Column(Boolean, nullable=False, default=False)
+    reviewed_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+    asset = relationship("UITestScriptAsset", back_populates="versions")
+    builds = relationship("UITestScriptBuild", back_populates="version", cascade="all, delete-orphan")
+
+    __table_args__ = (UniqueConstraint("asset_id", "version_number", name="uq_ui_test_script_version"),)
+
+
+class UITestScriptBuild(Base):
+    __tablename__ = "ui_test_script_builds"
+
+    id = Column(Integer, primary_key=True, index=True)
+    script_version_id = Column(Integer, ForeignKey("ui_test_script_versions.id", ondelete="CASCADE"), nullable=False, index=True)
+    status = Column(String(40), nullable=False, default="pending", index=True)
+    cache_key = Column(String(64), nullable=True, index=True)
+    cache_hit = Column(Boolean, nullable=False, default=False)
+    snapshot_path = Column(String(1000), nullable=True)
+    log_artifact_path = Column(String(1000), nullable=True)
+    runtime_metadata = Column(JSON, nullable=False, default=dict)
+    error_category = Column(String(80), nullable=True)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+
+    version = relationship("UITestScriptVersion", back_populates="builds")
+
+
+class UITestEnvironmentProfile(Base):
+    __tablename__ = "ui_test_environment_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    variables = Column(JSON, nullable=False, default=dict)
+    secret_variables_encrypted = Column(Text, nullable=True)
+    secret_names = Column(JSON, nullable=False, default=list)
+    allowed_hosts = Column(JSON, nullable=False, default=list)
+    revision = Column(Integer, nullable=False, default=1)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    archived_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
+class UITestCaseRun(Base):
+    __tablename__ = "ui_test_case_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    task_id = Column(Integer, ForeignKey("ui_test_execution_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Imported script runs are represented by one aggregate case run and have
+    # no generated case version.
+    case_version_id = Column(Integer, ForeignKey("ui_test_case_versions.id"), nullable=True)
+    status = Column(String(30), nullable=False, default="queued")
+    attempts = Column(Integer, nullable=False, default=0)
+    duration_ms = Column(Integer, nullable=False, default=0)
+    error_category = Column(String(50), nullable=True)
+    result = Column(JSON, nullable=False, default=dict)
+    artifact_path = Column(String(1000), nullable=True)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+
+    task = relationship("UITestExecutionTask", back_populates="case_runs")
+    case_version = relationship("UITestCaseVersion")
+
+
+class UITestArtifact(Base):
+    __tablename__ = "ui_test_artifacts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    task_id = Column(Integer, ForeignKey("ui_test_execution_tasks.id", ondelete="CASCADE"), nullable=False, index=True)
+    case_run_id = Column(Integer, ForeignKey("ui_test_case_runs.id", ondelete="CASCADE"), nullable=True)
+    artifact_type = Column(String(40), nullable=False)
+    path = Column(String(1000), nullable=False)
+    size = Column(Integer, nullable=False, default=0)
+    sha256 = Column(String(64), nullable=True)
+    content_type = Column(String(255), nullable=True)
+    expires_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+
+
+class UITestNotificationOutbox(Base):
+    __tablename__ = "ui_test_notification_outbox"
+
+    id = Column(Integer, primary_key=True, index=True)
+    task_id = Column(Integer, ForeignKey("ui_test_execution_tasks.id", ondelete="CASCADE"), nullable=False, unique=True)
+    recipient_hash = Column(String(64), nullable=False)
+    recipients = Column(JSON, nullable=False, default=list)
+    template_version = Column(String(30), nullable=False, default="1")
+    status = Column(String(30), nullable=False, default="pending")
+    attempts = Column(Integer, nullable=False, default=0)
+    last_error = Column(Text, nullable=True)
+    sent_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+    task = relationship("UITestExecutionTask", back_populates="notification")
+
+
 class LLMUsage(Base):
     __tablename__ = "llm_usages"
 

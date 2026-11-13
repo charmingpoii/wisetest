@@ -2,12 +2,23 @@ x-worker-environment: &worker-environment
   APP_ENV: ${APP_ENV:-development}
   AUTO_CREATE_DB: "false"
   BACKGROUND_JOBS_INLINE: "false"
+  SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
   DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/testknowledge
   EMBEDDING_BASE_URL: http://host.docker.internal:11434/v1
   CHROMA_PERSIST_DIR: ./data/chroma
   ANONYMIZED_TELEMETRY: "false"
   UPLOAD_DIR: ./uploads
   TEST_CASE_RULES_PATH: /.ai/rules/ai_test_case_rules.md
+  UI_TEST_PUBLIC_BASE_URL: ${UI_TEST_PUBLIC_BASE_URL:?UI_TEST_PUBLIC_BASE_URL must be set}
+  UI_TEST_SMTP_REQUIRED: ${UI_TEST_SMTP_REQUIRED:-false}
+  UI_TEST_ALLOWED_HOSTS: ${UI_TEST_ALLOWED_HOSTS:-localhost,127.0.0.1,frontend}
+  UI_TEST_SMTP_HOST: ${UI_TEST_SMTP_HOST:-}
+  UI_TEST_SMTP_PORT: ${UI_TEST_SMTP_PORT:-587}
+  UI_TEST_SMTP_USERNAME: ${UI_TEST_SMTP_USERNAME:-}
+  UI_TEST_SMTP_PASSWORD: ${UI_TEST_SMTP_PASSWORD:-}
+  UI_TEST_SMTP_FROM: ${UI_TEST_SMTP_FROM:-}
+  UI_TEST_SMTP_USE_TLS: ${UI_TEST_SMTP_USE_TLS:-true}
+  UI_SCRIPT_RUNNER_CONFIG_VERSION: ${UI_SCRIPT_RUNNER_CONFIG_VERSION:-20261019-pre-submit-v1}
 
 x-worker-common: &worker-common
   image: cc-test-backend:latest
@@ -24,6 +35,30 @@ x-worker-common: &worker-common
     - ./.ai:/.ai:ro
 
 services:
+  script-runner-image:
+    image: cc-test-script-runner:latest
+    build:
+      context: .
+      dockerfile: backend/sandbox/Dockerfile.runner
+    profiles: ["script-executor"]
+    entrypoint: ["true"]
+
+  api-script-runner-image:
+    image: cc-test-api-script-runner:latest
+    build:
+      context: .
+      dockerfile: backend/sandbox/Dockerfile.api-runner
+    profiles: ["script-executor"]
+    entrypoint: ["true"]
+
+  script-proxy-image:
+    image: cc-test-script-proxy:latest
+    build:
+      context: .
+      dockerfile: backend/sandbox/Dockerfile.proxy
+    profiles: ["script-executor"]
+    entrypoint: ["true"]
+
   postgres:
     image: pgvector/pgvector:pg16
     container_name: rag_postgres
@@ -74,6 +109,7 @@ services:
       APP_ENV: ${APP_ENV:-development}
       AUTO_CREATE_DB: "false"
       BACKGROUND_JOBS_INLINE: "false"
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
       # 覆盖 .env 中的 localhost 为容器内服务名
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/testknowledge
       # Embedding 指向宿主机 Ollama（LLM 通过 .env 配置，保持原样）
@@ -83,8 +119,18 @@ services:
       ANONYMIZED_TELEMETRY: "false"
       UPLOAD_DIR: ./uploads
       TEST_CASE_RULES_PATH: /.ai/rules/ai_test_case_rules.md
+      UI_TEST_PUBLIC_BASE_URL: ${UI_TEST_PUBLIC_BASE_URL:?UI_TEST_PUBLIC_BASE_URL must be set}
+      UI_TEST_SMTP_REQUIRED: ${UI_TEST_SMTP_REQUIRED:-false}
+      UI_TEST_ALLOWED_HOSTS: ${UI_TEST_ALLOWED_HOSTS:-localhost,127.0.0.1,frontend}
+      UI_TEST_SMTP_HOST: ${UI_TEST_SMTP_HOST:-}
+      UI_TEST_SMTP_PORT: ${UI_TEST_SMTP_PORT:-587}
+      UI_TEST_SMTP_USERNAME: ${UI_TEST_SMTP_USERNAME:-}
+      UI_TEST_SMTP_PASSWORD: ${UI_TEST_SMTP_PASSWORD:-}
+      UI_TEST_SMTP_FROM: ${UI_TEST_SMTP_FROM:-}
+      UI_TEST_SMTP_USE_TLS: ${UI_TEST_SMTP_USE_TLS:-true}
+      UI_SCRIPT_RUNNER_CONFIG_VERSION: ${UI_SCRIPT_RUNNER_CONFIG_VERSION:-20261019-pre-submit-v1}
       # Docker 部署后的前端地址
-      CORS_ORIGINS: '["http://localhost:5173", "http://localhost:8080", "http://localhost:18000" ]'
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173","http://localhost:8080"]}
     volumes:
       - backend_data:/app/data
       - backend_uploads:/app/uploads
@@ -125,7 +171,60 @@ services:
     container_name: rag_worker_auto_test
     environment:
       <<: *worker-environment
-      WORKER_TASK_TYPES: auto_test.generate_project
+      WORKER_TASK_TYPES: auto_test.generate_project,ui_test.notify
+
+  worker-ui-generate:
+    <<: *worker-common
+    image: cc-test-ui-worker:latest
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.ui-worker
+    container_name: rag_worker_ui_generate
+    environment:
+      <<: *worker-environment
+      WORKER_TASK_TYPES: ui_test.generate
+      UI_TEST_EXPLORER_COMMAND: node frontend/ui-runner/explore.mjs
+      UI_TEST_DEEPSEEK_EXPLORER_COMMAND: node frontend/ui-runner/deepseek-explore.mjs
+      UI_TEST_AGENT_MAX_TOOL_ROUNDS: ${UI_TEST_AGENT_MAX_TOOL_ROUNDS:-30}
+      UI_TEST_RUNNER_WORKDIR: /app
+      UI_TEST_CODEX_COMMAND: codex
+      UI_TEST_CODEX_MODEL: ${UI_TEST_CODEX_MODEL:-gpt-5.6-sol}
+      UI_TEST_CODEX_BASE_URL: ${UI_TEST_CODEX_BASE_URL:-https://ai.input.im}
+      UI_TEST_CODEX_TIMEOUT_SECONDS: ${UI_TEST_CODEX_TIMEOUT_SECONDS:-540}
+      INPUT_IM_API_KEY: ${INPUT_IM_API_KEY:-}
+
+  worker-ui-test:
+    <<: *worker-common
+    image: cc-test-ui-worker:latest
+    container_name: rag_worker_ui_test
+    environment:
+      <<: *worker-environment
+      WORKER_TASK_TYPES: ui_test.run
+      UI_TEST_RUNNER_COMMAND: node frontend/ui-runner/run.mjs
+      UI_TEST_RUNNER_WORKDIR: /app
+
+  # The only service with Docker control-plane access. Uploaded scripts never
+  # receive this socket; they run in disposable containers created by this worker.
+  worker-ui-script:
+    <<: *worker-common
+    build:
+      context: .
+      dockerfile: backend/Dockerfile.script-worker
+    image: cc-test-ui-script-worker:latest
+    container_name: rag_worker_ui_script
+    profiles: ["script-executor"]
+    group_add:
+      - "${DOCKER_GID:?Set DOCKER_GID to the host Docker socket group id}"
+    volumes:
+      - backend_data:/app/data
+      - backend_uploads:/app/uploads
+      - ./.ai:/.ai:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      <<: *worker-environment
+      WORKER_TASK_TYPES: ui_test.script_build,ui_test.script_run,auto_test.execute_project
+      UI_SCRIPT_SANDBOX_ENABLED: "true"
+      UI_SCRIPT_EXECUTOR_WORKER: "true"
 
   frontend:
     build: ./frontend

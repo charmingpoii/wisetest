@@ -391,17 +391,70 @@ def seed_data(db):
             "sort_order": 5,
             "children": [
                 {
-                    "name": "接口测试脚本",
+                    "name": "接口自动化",
                     "path": "/auto-test/projects",
                     "component": "AutoTestManage",
-                    "icon": "FileTextOutlined",
+                    "icon": "ApiOutlined",
                     "sort_order": 1,
                     "permissions": [
                         ("auto_test:view", "查看脚本项目", PermissionAction.VIEW),
                         ("auto_test:create", "创建脚本项目", PermissionAction.CREATE),
                         ("auto_test:generate", "生成接口测试脚本", PermissionAction.CREATE),
+                        ("auto_test:execute", "执行接口测试脚本", PermissionAction.CREATE),
+                        ("automation_memory:publish", "发布团队自动化经验", PermissionAction.UPDATE),
                         ("auto_test:export", "导出接口测试脚本", PermissionAction.EXPORT),
                         ("auto_test:delete", "删除脚本项目", PermissionAction.DELETE),
+                    ],
+                },
+                {
+                    "name": "UI 自动化",
+                    "path": "/auto-test/ui",
+                    "component": "UITestManage",
+                    "icon": "DesktopOutlined",
+                    "sort_order": 2,
+                    "permissions": [
+                        ("ui_test:view", "查看 UI 测试", PermissionAction.VIEW),
+                        ("ui_test:create", "创建 UI 测试场景", PermissionAction.CREATE),
+                        ("ui_test:generate", "生成 UI 测试脚本", PermissionAction.CREATE),
+                        ("ui_test:approve", "审批 UI 测试版本", PermissionAction.UPDATE),
+                        ("ui_test:execute", "执行 UI 测试任务", PermissionAction.CREATE),
+                        ("ui_test:script_view", "查看 Playwright 脚本", PermissionAction.VIEW),
+                        ("ui_test:script_import", "导入 Playwright 脚本", PermissionAction.CREATE),
+                        ("ui_test:script_build", "构建 Playwright 脚本", PermissionAction.CREATE),
+                        ("ui_test:script_approve", "审批 Playwright 脚本", PermissionAction.UPDATE),
+                        ("ui_test:script_execute", "运行 Playwright 脚本", PermissionAction.CREATE),
+                        ("ui_test:environment_manage", "管理测试环境", PermissionAction.UPDATE),
+                    ],
+                },
+                {
+                    "name": "压力测试（规划中）",
+                    "path": "/auto-test/load",
+                    "component": "LoadTestPlanning",
+                    "icon": "ThunderboltOutlined",
+                    "sort_order": 3,
+                    "permissions": [
+                        ("auto_test:view", "查看压力测试规划", PermissionAction.VIEW),
+                    ],
+                },
+                {
+                    "name": "执行记录",
+                    "path": "/auto-test/executions",
+                    "component": "AutomationExecutionRecords",
+                    "icon": "ClockCircleOutlined",
+                    "sort_order": 4,
+                    "permissions": [
+                        ("auto_test:view", "查看自动化执行记录", PermissionAction.VIEW),
+                        ("ui_test:view", "查看 UI 执行记录", PermissionAction.VIEW),
+                    ],
+                },
+                {
+                    "name": "环境配置",
+                    "path": "/auto-test/environments",
+                    "component": "AutomationEnvironmentManage",
+                    "icon": "SettingOutlined",
+                    "sort_order": 5,
+                    "permissions": [
+                        ("ui_test:environment_manage", "管理自动化测试环境", PermissionAction.UPDATE),
                     ],
                 },
             ],
@@ -460,11 +513,6 @@ def seed_data(db):
     if obsolete_menu:
         db.delete(obsolete_menu)
         db.commit()
-    obsolete_permission = db.query(Permission).filter(Permission.code == "auto_test:execute").first()
-    if obsolete_permission:
-        db.delete(obsolete_permission)
-        db.commit()
-
     # 2.5 Remove old submenu that was moved to top-level
     old_menu = db.query(Menu).filter(Menu.path == "/knowledge/testcases", Menu.name == "测试用例生成").first()
     if old_menu:

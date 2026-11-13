@@ -1,0 +1,9 @@
+.automation-records-page { min-width: 0; display: grid; gap: 14px; }
+.automation-records-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.automation-records-summary .ant-card-body { display: flex; flex-direction: column; gap: 6px; }
+.automation-records-summary strong { color: #1f2937; font-size: 24px; line-height: 1; }
+.automation-records-summary .is-success { color: #248a5a; }
+.automation-records-summary .is-error { color: #c43d4b; }
+.automation-records-card { min-width: 0; }
+.automation-records-loading { min-height: 240px; display: grid; place-items: center; }
+@media (max-width: 720px) { .automation-records-summary { grid-template-columns: 1fr; } }

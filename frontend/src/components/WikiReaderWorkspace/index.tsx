@@ -86,6 +86,7 @@ export default function WikiReaderWorkspace() {
   const [pageNoteVisibility, setPageNoteVisibility] = useState<'private' | 'public'>('private');
   const [noteDirty, setNoteDirty] = useState(false);
   const [workbarOpen, setWorkbarOpen] = useState(true);
+  const selectedId = selected?.id;
 
   const loadPages = useCallback(async () => {
     const data = await getWikiPages({ keyword: keyword || undefined, page_type: pageType, limit: 100 });
@@ -94,38 +95,38 @@ export default function WikiReaderWorkspace() {
   useEffect(() => { loadPages().catch(() => message.error('获取 Wiki 页面失败')); }, [loadPages]);
 
   const loadNotes = useCallback(async () => {
-    if (!selected) return;
-    const data = await getWikiNotes(selected.id);
+    if (!selectedId) return;
+    const data = await getWikiNotes(selectedId);
     setNotes(data.items || []);
-  }, [selected?.id]);
+  }, [selectedId]);
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selectedId) return;
     Promise.all([
       loadNotes(),
-      getEvaluationSummary({ target_type: 'wiki_page', target_key: String(selected.id) }).then(setSummary),
+      getEvaluationSummary({ target_type: 'wiki_page', target_key: String(selectedId) }).then(setSummary),
     ]).catch(() => undefined);
-  }, [loadNotes, selected?.id]);
+  }, [loadNotes, selectedId]);
 
   const pageNote = useMemo(() => notes.find((note) => note.note_type === 'page' && note.user_id === user?.id), [notes, user?.id]);
   useEffect(() => {
     setPageNoteContent(pageNote?.content || '');
     setPageNoteVisibility(pageNote?.visibility || 'private');
     setNoteDirty(false);
-  }, [pageNote?.id, selected?.id]);
+  }, [pageNote?.id, pageNote?.content, pageNote?.visibility, selectedId]);
 
   useEffect(() => {
-    if (!selected || !noteDirty) return;
+    if (!selectedId || !noteDirty) return;
     const timer = window.setTimeout(async () => {
       try {
         if (pageNote) await updateWikiNote(pageNote.id, { content: pageNoteContent, visibility: pageNoteVisibility });
-        else await createWikiNote({ page_id: selected.id, note_type: 'page', content: pageNoteContent, visibility: pageNoteVisibility });
+        else await createWikiNote({ page_id: selectedId, note_type: 'page', content: pageNoteContent, visibility: pageNoteVisibility });
         setNoteDirty(false);
         await loadNotes();
       } catch { /* autosave remains dirty and retries after the next edit */ }
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [loadNotes, noteDirty, pageNote?.id, pageNoteContent, pageNoteVisibility, selected?.id]);
+  }, [loadNotes, noteDirty, pageNote, pageNoteContent, pageNoteVisibility, selectedId]);
 
   useEffect(() => {
     const registry = (window.CSS as any)?.highlights;

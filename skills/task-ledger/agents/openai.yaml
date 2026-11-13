@@ -1,0 +1,4 @@
+interface:
+  display_name: "任务落盘与交接"
+  short_description: "持续保存任务目标、执行进度、验收证据和下一步，方便跨会话接续"
+  default_prompt: "使用 $task-ledger 核对当前项目任务，将进度、验收证据与下一步落盘，并继续已授权的任务。"
