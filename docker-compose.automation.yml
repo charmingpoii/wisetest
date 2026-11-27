@@ -1,0 +1,25 @@
+# Optional, internal-only k6 MCP service. Use with docker-compose.yml.
+services:
+  backend:
+    environment:
+      AUTOMATION_K6_ENABLED: "true"
+    networks:
+      default: {}
+      automation-mcp:
+        aliases: [automation-health-target]
+
+  automation-k6:
+    image: grafana/mcp-k6@sha256:52c121a3903843a087c85ce170141be6e73d7986675fc03c66d6592adb788831
+    command: ["-transport=http", "-addr=:8080", "-stateless"]
+    networks: [automation-mcp]
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 64
+    read_only: true
+    tmpfs: [/tmp:size=32m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+networks:
+  automation-mcp:
+    internal: true

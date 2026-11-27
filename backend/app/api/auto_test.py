@@ -8,6 +8,12 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
+import io
+import json
+
+import httpx
+from pydantic import BaseModel, Field
+
 from app.core.config import settings
 from app.core.dependencies import check_permission
 from app.core.files import resolve_managed_file
@@ -44,6 +50,7 @@ from app.schemas.auto_test import (
 )
 from app.services.api_spec_parser import ApiSpecError, parse_api_document
 from app.services.audit_service import log_audit
+from app.services.automation_mcp import AutomationMCP, MCPError
 from app.services.auto_test_service import (
     archive_auto_test_schedule,
     create_auto_test_schedule,
@@ -270,18 +277,11 @@ def _create_version(
     return version
 
 
-@router.post("")
-def upload_and_parse_project(
-    request: Request,
-    file: UploadFile = File(...),
-    name: str = Form(..., min_length=1, max_length=255),
-    db: Session = Depends(get_db),
-    current_user: User = Depends(check_permission("auto_test:create")),
-):
+def _import_api_project(request, *, file, filename, name, db, current_user):
     try:
         original_name, _, path, size = save_managed_upload(
-            file.file,
-            file.filename,
+            file,
+            filename,
             allowed_extensions=ALLOWED_DOCUMENT_EXTENSIONS,
             max_size=settings.AUTO_TEST_MAX_SPEC_SIZE,
             prefix="api_spec_",
@@ -328,6 +328,49 @@ def upload_and_parse_project(
         request=request,
     )
     return {"code": 200, "message": "接口文档解析完成", "data": _project_out(db, project, include_operations=True).model_dump()}
+
+
+@router.post("")
+def upload_and_parse_project(
+    request: Request,
+    file: UploadFile = File(...),
+    name: str = Form(..., min_length=1, max_length=255),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:create")),
+):
+    return _import_api_project(request, file=file.file, filename=file.filename, name=name, db=db, current_user=current_user)
+
+
+class PostmanImport(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+    collection_uid: str = Field(pattern=r"^[0-9]+-[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", max_length=65)
+
+
+@router.post("/import-postman")
+def import_postman_project(
+    payload: PostmanImport, request: Request, db: Session = Depends(get_db),
+    current_user: User = Depends(check_permission("auto_test:create")),
+):
+    if not current_user.is_superuser:
+        raise HTTPException(403, "Postman 工作区导入仅向管理员开放")
+    allowed = {entry.strip() for entry in settings.AUTOMATION_POSTMAN_COLLECTION_UIDS.split(",")}
+    if not settings.AUTOMATION_POSTMAN_API_KEY:
+        raise HTTPException(409, "服务端尚未配置 Postman 凭据")
+    if payload.collection_uid not in allowed:
+        raise HTTPException(403, "该 Postman Collection 不在部署允许列表中")
+    with httpx.Client(timeout=5, follow_redirects=False, trust_env=False) as client:
+        mcp = AutomationMCP(client, "https://mcp.postman.com/minimal", settings.AUTOMATION_POSTMAN_API_KEY)
+        try:
+            mcp.initialize()
+            collection = mcp.get_postman_collection(payload.collection_uid)
+        except (httpx.HTTPError, MCPError, ValueError, RecursionError):
+            raise HTTPException(502, "Postman Collection 获取失败，请检查 ID、格式和凭据权限") from None
+        finally:
+            mcp.close()
+    return _import_api_project(
+        request, file=io.BytesIO(json.dumps(collection, ensure_ascii=False).encode("utf-8")),
+        filename="postman-collection.json", name=payload.name, db=db, current_user=current_user,
+    )
 
 
 @router.post("/import-scripts")

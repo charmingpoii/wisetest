@@ -207,6 +207,9 @@ export const uploadProject = (file: File, name: string): Promise<AutoTestProject
   return request.post('/auto-test/projects', form);
 };
 
+export const importPostmanProject = (collection_uid: string, name: string): Promise<AutoTestProject> =>
+  request.post('/auto-test/projects/import-postman', { collection_uid, name });
+
 export const importPytestProject = (file: File, name: string): Promise<AutoTestProject> => {
   const form = new FormData();
   form.append('file', file);

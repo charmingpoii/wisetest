@@ -1,6 +1,21 @@
 from unittest.mock import MagicMock
 
+import pytest
+
 from app.services import testcase_service
+
+
+def test_outline_accepts_structured_dict_without_second_model_call(monkeypatch, mock_rag_service):
+    structured = MagicMock()
+    structured.invoke.return_value = {"scenes": [{"scene": "退出登录后拒绝旧会话"}]}
+    monkeypatch.setattr(mock_rag_service, "get_structured_llm", MagicMock(return_value=structured))
+    raw_invoke = MagicMock()
+    monkeypatch.setattr(mock_rag_service.llm_gen, "invoke", raw_invoke)
+
+    scenes = testcase_service._extract_scenes_from_text("退出登录后旧会话必须失效", functional_outline=True)
+
+    assert scenes[0]["scene"] == "退出登录后拒绝旧会话"
+    raw_invoke.assert_not_called()
 
 
 def test_generation_retries_empty_result(monkeypatch):
@@ -30,14 +45,15 @@ def test_generation_accepts_structured_dict_response(monkeypatch, mock_rag_servi
             }
         ]
     }
-    mock_rag_service.get_structured_llm.return_value = structured_llm
-    mock_rag_service.llm_gen.invoke.reset_mock()
+    monkeypatch.setattr(mock_rag_service, "get_structured_llm", MagicMock(return_value=structured_llm))
+    raw_invoke = MagicMock()
+    monkeypatch.setattr(mock_rag_service.llm_gen, "invoke", raw_invoke)
     monkeypatch.setattr(testcase_service, "_record_generate_usage", lambda *args, **kwargs: None)
 
     result = testcase_service.generate_test_case("scene A")
 
     assert [case["title"] for case in result] == ["structured case"]
-    mock_rag_service.llm_gen.invoke.assert_not_called()
+    raw_invoke.assert_not_called()
 
 
 def test_generation_records_empty_structured_call_before_raw_fallback(monkeypatch, mock_rag_service):
@@ -47,13 +63,13 @@ def test_generation_records_empty_structured_call_before_raw_fallback(monkeypatc
         "parsed": {"cases": []},
         "raw": raw_structured_response,
     }
-    mock_rag_service.get_structured_llm.return_value = structured_llm
+    monkeypatch.setattr(mock_rag_service, "get_structured_llm", MagicMock(return_value=structured_llm))
     raw_response = MagicMock()
     raw_response.content = (
         '[{"title": "raw case", "steps": [{"step_no": 1, "action": "perform"}], '
         '"expected_result": "observable", "scene_index": 0}]'
     )
-    mock_rag_service.llm_gen.invoke.return_value = raw_response
+    monkeypatch.setattr(mock_rag_service.llm_gen, "invoke", MagicMock(return_value=raw_response))
     recorded = []
     monkeypatch.setattr(
         testcase_service,
@@ -85,3 +101,18 @@ def test_global_dedup_keeps_one_case_for_each_scene():
     )
 
     assert [case["scene_index"] for case in result] == [0, 1]
+
+
+@pytest.mark.parametrize("deduplicate", [
+    testcase_service._deduplicate_cases,
+    testcase_service._deduplicate_cases_global,
+])
+def test_dedup_preserves_distinct_inputs_and_outcomes(deduplicate):
+    cases = [
+        {"scene_index": 0, "title": "验证字段在闭区间边界的输入校验", "test_data": "1", "expected_result": "接受"},
+        {"scene_index": 0, "title": "验证字段在闭区间边界的输入校验", "test_data": "10", "expected_result": "接受"},
+        {"scene_index": 0, "title": "验证字段在闭区间边界的输入校验", "test_data": "0", "expected_result": "拒绝"},
+        {"scene_index": 0, "title": "验证字段在闭区间边界的输入校验", "test_data": "11", "expected_result": "拒绝"},
+    ]
+    other_outcome = {**cases[0], "expected_result": "暂存输入，等待人工审核"}
+    assert deduplicate(cases + [other_outcome, {**cases[0], "test_data": " 1 "}]) == cases + [other_outcome]

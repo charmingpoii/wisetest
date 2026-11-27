@@ -37,6 +37,7 @@ import {
   type WorkflowAgent,
 } from './workflow';
 import './index.css';
+import GenerationQualityReport from '@/components/GenerationQualityReport';
 
 interface AgentGenerationProgressProps {
   open: boolean;
@@ -500,7 +501,9 @@ export default function AgentGenerationProgress({
         />
       )}
 
+      {run?.effective_config?.model != null && <Alert type="info" showIcon message={`本次模型：${String((run.effective_config.model as Record<string, unknown>).name || '')} · ${String((run.effective_config.model as Record<string, unknown>).model || '')}`} description="生成结果需人工评审后采纳。场景覆盖仅统计解析出的测试点，不代表完整需求覆盖。" />}
       {run && renderSceneDetails(run)}
+      {run && <GenerationQualityReport run={run} />}
 
       <section className="agent-progress-log-section" aria-label="协同运行轨迹">
         <div className="agent-progress-log-heading">

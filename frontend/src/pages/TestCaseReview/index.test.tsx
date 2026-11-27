@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TestCaseReviewDrawer from './index';
+import { MemoryRouter } from 'react-router-dom';
+import { listModelConnections } from '@/api/modelConnection';
 
 const api = vi.hoisted(() => ({
   getOutlineScenes: vi.fn(),
@@ -15,6 +17,7 @@ const api = vi.hoisted(() => ({
 }));
 
 vi.mock('@/api/testcase', () => api);
+vi.mock('@/api/modelConnection', () => ({ listModelConnections: vi.fn().mockResolvedValue({ default: { name: 'DeepSeek', model: 'deepseek-chat', available: true }, items: [] }) }));
 
 const scenes = [
   {
@@ -59,12 +62,12 @@ const casesByScene = {
 
 function renderDrawer() {
   return render(
-    <TestCaseReviewDrawer
+    <MemoryRouter><TestCaseReviewDrawer
       outlineId={9}
       outlineTitle="登录审批"
       visible
       onClose={vi.fn()}
-    />
+    /></MemoryRouter>
   );
 }
 
@@ -77,6 +80,7 @@ function clickScenePanel(sceneIndex: number) {
 describe('TestCaseReviewDrawer', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    vi.mocked(listModelConnections).mockResolvedValue({ default: { id: null, name: 'DeepSeek', model: 'deepseek-chat', available: true }, items: [] });
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
       value: vi.fn(),
@@ -154,7 +158,7 @@ describe('TestCaseReviewDrawer', () => {
     const modal = modalTitle.closest('.ant-modal-content')!;
     fireEvent.click(within(modal as HTMLElement).getByRole('button', { name: '重新生成' }));
 
-    await waitFor(() => expect(api.regenerateScene).toHaveBeenCalledWith(9, 1, ''));
+    await waitFor(() => expect(api.regenerateScene).toHaveBeenCalledWith(9, 1, '', null));
     expect(await screen.findByText('遗漏 1')).toBeInTheDocument();
     const omissionSelect = screen.getByRole('combobox', { name: '当前遗漏测试点' });
     await waitFor(() => expect(omissionSelect.closest('.ant-select'))

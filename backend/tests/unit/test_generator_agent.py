@@ -1,3 +1,4 @@
+import json
 from unittest.mock import MagicMock
 
 from app.agents.generator_agent import GeneratorAgent
@@ -233,13 +234,32 @@ def test_generator_retry_failure_preserves_previous_cases(monkeypatch, db_sessio
     assert result.cases[0] == previous_cases
 
 
+def test_generator_empty_replacement_preserves_previous_cases(monkeypatch, db_session):
+    monkeypatch.setattr("app.agents.generator_agent._generate_test_case_with_retry", lambda *args, **kwargs: [])
+    original = [_generated_case(0), _generated_case(1)]
+    state = TestCaseGenerationState(
+        outline_id=1, scenes=[{"scene": "A"}], cases={0: original},
+        reviews={0: ReviewReport(scene_index=0, passed=False, replace_case_indices=[1], additional_count=1)},
+        plan={0: ScenePlan(scene_index=0, target_count=2, max_count=2)},
+    )
+    result = GeneratorAgent(db=db_session).run(state, attempt=1)
+    assert result.cases[0] == original
+
+
 def test_generator_retry_preserves_good_cases_and_replaces_selected_case(monkeypatch, db_session):
-    monkeypatch.setattr(
-        "app.agents.generator_agent._generate_test_case_with_retry",
-        lambda *args, **kwargs: [{
+    def generate_replacement(*args, extra_instruction, **kwargs):
+        retry = json.loads(extra_instruction.split("RETRY INSTRUCTION:\n", 1)[1])
+        assert [(case["title"], case["expected_result"]) for case in retry["kept_cases"]] == [
+            ("case-0", "result-0"),
+        ]
+        assert [(case["index"], case["title"]) for case in retry["cases_to_replace"]] == [(1, "case-1")]
+        return [{
             **_generated_case(2),
             "title": "boundary-case",
-        }],
+        }]
+
+    monkeypatch.setattr(
+        "app.agents.generator_agent._generate_test_case_with_retry", generate_replacement
     )
     state = TestCaseGenerationState(
         outline_id=1,

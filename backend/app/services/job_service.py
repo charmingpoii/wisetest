@@ -299,7 +299,13 @@ def _mark_domain_failed(db: Session, job: BackgroundJob, message: str) -> None:
             .where(WikiNote.id == payload["note_id"])
             .values(index_status="failed", index_error=message[:1000])
         )
-    if job.task_type.startswith("testcase.") and payload.get("outline_id"):
+    if job.task_type == "testcase.outline_draft" and payload.get("outline_id"):
+        db.execute(update(TestCaseOutline).where(
+            TestCaseOutline.id == payload["outline_id"],
+            TestCaseOutline.outline_revision == payload["revision"],
+            TestCaseOutline.status == "outline_generating",
+        ).values(status="outline_failed", error_message="大纲生成失败，请检查需求或模型连接后重试。"))
+    elif job.task_type.startswith("testcase.") and payload.get("outline_id"):
         db.execute(
             update(TestCaseOutline)
             .where(TestCaseOutline.id == payload["outline_id"])
@@ -402,6 +408,18 @@ def execute_job(db: Session, job: BackgroundJob) -> None:
             return
         with materialize_document(document) as local_path:
             generate_document_wiki(db, document.id, file_path=local_path)
+        return
+
+    if job.task_type == "testcase.outline_draft":
+        from app.services.outline_draft_service import generate_outline_draft
+
+        outline = db.get(TestCaseOutline, int(payload["outline_id"]))
+        if not outline:
+            return
+        actor = db.get(User, job.created_by)
+        if not actor or not actor.is_active:
+            raise ValueError("大纲生成任务的创建用户不存在或已停用")
+        generate_outline_draft(db, outline, actor, int(payload["revision"]), payload.get("model"))
         return
 
     if job.task_type == "testcase.generate":

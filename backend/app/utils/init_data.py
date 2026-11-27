@@ -427,13 +427,13 @@ def seed_data(db):
                     ],
                 },
                 {
-                    "name": "压力测试（规划中）",
+                    "name": "压力测试",
                     "path": "/auto-test/load",
                     "component": "LoadTestPlanning",
                     "icon": "ThunderboltOutlined",
                     "sort_order": 3,
                     "permissions": [
-                        ("auto_test:view", "查看压力测试规划", PermissionAction.VIEW),
+                        ("auto_test:view", "查看压力测试", PermissionAction.VIEW),
                     ],
                 },
                 {

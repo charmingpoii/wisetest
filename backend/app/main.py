@@ -12,6 +12,7 @@ from app.core.logging import configure_logging
 from app.core.time import utc_now
 from app.db.base import Base
 from app.db.session import engine
+from app.api import automation_mcp, model_connections
 from app.api import auth, users, roles, documents, document_notes, rag, testcases, dashboard, rule_templates, audit_logs, skills, auto_test, evaluation, feedback, wiki, wiki_notes, ui_test, ui_script
 
 
@@ -78,6 +79,8 @@ app.add_middleware(
 
 # Routers
 app.include_router(auth.router)
+app.include_router(model_connections.router)
+app.include_router(automation_mcp.router)
 app.include_router(users.router)
 app.include_router(roles.router)
 app.include_router(documents.router)

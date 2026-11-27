@@ -1,3 +1,4 @@
+import GenerationModelSelect from '@/components/GenerationModelSelect';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Drawer, Button, Table, Tag, Space, Select, message,
@@ -84,6 +85,7 @@ export default function TestCaseReviewDrawer({
   const [regenTarget, setRegenTarget] = useState<
     { type: 'case'; id: number; title: string } | { type: 'scene'; sceneIndex: number; scene: string } | null
   >(null);
+  const [regenModelId, setRegenModelId] = useState<number | null>(null);
   const [regenInstruction, setRegenInstruction] = useState('');
   const [regenLoading, setRegenLoading] = useState(false);
   const regenDirty = visible && regenTarget != null && Boolean(regenInstruction.trim());
@@ -316,10 +318,10 @@ export default function TestCaseReviewDrawer({
     setRegenLoading(true);
     try {
       if (regenTarget.type === 'case') {
-        await regenerateTestCase(regenTarget.id, regenInstruction);
+        await regenerateTestCase(regenTarget.id, regenInstruction, regenModelId);
         message.success('用例已重新生成');
       } else if (outlineId != null) {
-        const res = await regenerateScene(outlineId, regenTarget.sceneIndex, regenInstruction);
+        const res = await regenerateScene(outlineId, regenTarget.sceneIndex, regenInstruction, regenModelId);
         message.success(res?.data?.message || res?.message || '测试点已重新生成');
       }
       setRegenTarget(null);
@@ -971,6 +973,7 @@ export default function TestCaseReviewDrawer({
             </Text>
           </div>
         )}
+        <GenerationModelSelect value={regenModelId} onChange={setRegenModelId} />
         <Input.TextArea
           placeholder="可选：用一句话告诉 AI 如何重新生成，例如「补充越权访问校验」「步骤更细一点」「覆盖空值和超长输入边界」。留空则按原规则重新生成。"
           value={regenInstruction}

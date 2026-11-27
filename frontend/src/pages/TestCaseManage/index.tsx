@@ -2,21 +2,23 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Table, Button, Upload, message, Tag, Modal, Spin,
   Input, Radio, Form, TreeSelect, Select, Progress,
-  Space,
+  Space, Alert, InputNumber,
 } from 'antd';
 import {
-  UploadOutlined, DeleteOutlined, ReloadOutlined, DownloadOutlined,
+  UploadOutlined, DeleteOutlined, ReloadOutlined, DownloadOutlined, MinusCircleOutlined,
   EyeOutlined, PlusOutlined, SafetyCertificateOutlined,
   LoadingOutlined, FileSearchOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import { useNavigate } from 'react-router-dom';
+import GenerationModelSelect from '@/components/GenerationModelSelect';
 import { useAuthStore } from '@/stores/authStore';
 import {
   createOutlineAgentic, startAgenticGeneration, getGenerationRun, cancelGenerationRun,
-  getOutlines, deleteOutline,
+  getOutlines, getOutlineDetail, deleteOutline, confirmOutlineDraft, retryOutlineDraft,
   previewOutline, downloadOutline,
 } from '@/api/testcase';
-import type { GenerationRun, SkillBinding, SkillBindingScope } from '@/api/testcase';
+import type { ConfirmedOutlineScene, CountOverride, GenerationRun, SkillBinding, SkillBindingScope } from '@/api/testcase';
 import { getCategoryTree } from '@/api/document';
 import { getRuleTemplates, getMyDefaultTemplate } from '@/api/ruleTemplate';
 import { getSkills } from '@/api/skill';
@@ -34,6 +36,9 @@ import './index.css';
 
 const outlineStatusMap: Record<string, { text: string; color: string }> = {
   pending: { text: '等待中', color: 'default' },
+  outline_generating: { text: '大纲生成中', color: 'processing' },
+  outline_draft: { text: '大纲待确认', color: 'warning' },
+  outline_failed: { text: '大纲生成失败', color: 'error' },
   generating: { text: '生成中', color: 'processing' },
   completed: { text: '已完成', color: 'success' },
   partial_failed: { text: '部分完成', color: 'warning' },
@@ -51,9 +56,19 @@ const convertCategoryToTreeNode = (cat: any): any => ({
 });
 
 export default function TestCaseManage() {
+  const navigate = useNavigate();
+  const [modelId, setModelId] = useState<number | null>(null);
+  const [regenerateModelId, setRegenerateModelId] = useState<number | null>(null);
   const [outlines, setOutlines] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState<{ id: number; revision: number; scenes: ConfirmedOutlineScene[] } | null>(null);
+  const [draftModelId, setDraftModelId] = useState<number | null>(null);
+  const [retryId, setRetryId] = useState<number | null>(null);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftGenerationId, setDraftGenerationId] = useState<number | null>(null);
+  const [countOverrideMode, setCountOverrideMode] = useState<'inherit' | 'adaptive' | 'fixed_total'>('inherit');
+  const [caseCountTarget, setCaseCountTarget] = useState(20);
 
   const [previewVisible, setPreviewVisible] = useState(false);
   const [previewData, setPreviewData] = useState<any[]>([]);
@@ -99,12 +114,13 @@ export default function TestCaseManage() {
   const [agentRunId, setAgentRunId] = useState<number | null>(null);
   const [agentRun, setAgentRun] = useState<GenerationRun | null>(null);
 
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, user } = useAuthStore();
+  const functionalSkills = skills.filter((skill) => skill.category !== 'api');
   const createDirty = createModalVisible && Boolean(
     title.trim() || supplement.trim() || file || inputMode !== 'mixed' || selectedCategoryIds.length
     || selectedSkillIds.length || selectedRuleTemplateId !== defaultTemplateId
   );
-  useUnsavedChanges(createDirty || (regenerateModalVisible && regenerateDirty));
+  useUnsavedChanges(createDirty || Boolean(draft) || (regenerateModalVisible && regenerateDirty));
 
   const fetchOutlines = useCallback(async () => {
     setLoading(true);
@@ -124,7 +140,7 @@ export default function TestCaseManage() {
 
   // 当存在生成中的大纲时，每 2 秒轮询一次进度
   useEffect(() => {
-    const hasGenerating = outlines.some((o) => o.status === 'generating');
+    const hasGenerating = outlines.some((o) => ['generating', 'outline_generating'].includes(o.status));
     if (!hasGenerating) return;
 
     const timer = setInterval(() => {
@@ -133,6 +149,35 @@ export default function TestCaseManage() {
 
     return () => clearInterval(timer);
   }, [outlines, fetchOutlines]);
+
+  useEffect(() => {
+    if (!draftGenerationId) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      try {
+        const detail = await getOutlineDetail(draftGenerationId);
+        if (stopped) return;
+        setOutlines((items) => items.map((item) => item.id === detail.id ? detail : item));
+        if (detail.status === 'outline_draft') {
+          openDraft(detail);
+          setDraftGenerationId(null);
+          return;
+        }
+        if (detail.status === 'outline_failed') {
+          setRetryId(detail.id);
+          setDraftGenerationId(null);
+          message.error(detail.error_message || '大纲生成失败，可在列表重试');
+          return;
+        }
+      } catch {
+        // The outline list polling also reports task completion.
+      }
+      if (!stopped) timer = setTimeout(poll, 1500);
+    };
+    void poll();
+    return () => { stopped = true; if (timer) clearTimeout(timer); };
+  }, [draftGenerationId]);
 
   // Agent 进度弹窗轮询
   useEffect(() => {
@@ -256,22 +301,19 @@ export default function TestCaseManage() {
       return;
     }
     if (inputMode === 'text_only' && !supplement.trim()) {
-      message.warning('请输入补充文字');
+      message.warning('请输入需求描述');
       return;
     }
     if (inputMode === 'mixed' && !file) {
       message.warning('请上传文件');
       return;
     }
-    if (inputMode === 'mixed' && !supplement.trim()) {
-      message.warning('请输入补充文字');
-      return;
-    }
-
     setCreating(true);
     try {
       const createRes = await createOutlineAgentic({
         title: title.trim(),
+        draftFirst: true,
+        modelConnectionId: modelId,
         file: inputMode === 'text_only' ? null : file,
         supplement: inputMode === 'file_only' ? undefined : supplement.trim(),
         categoryIds: selectedCategoryIds.length > 0 ? selectedCategoryIds : undefined,
@@ -284,24 +326,58 @@ export default function TestCaseManage() {
         throw new Error('创建大纲后未返回 outline_id');
       }
 
-      const genRes = await startAgenticGeneration(outlineId, {
-        ruleTemplateId: selectedRuleTemplateId,
-        skillIds: selectedSkillIds.length > 0 ? selectedSkillIds : undefined,
-        skillBindings: selectedSkillIds.map((id) => selectedSkillBindings[id] || { skill_id: id, scope: 'global', scene_indices: [] }),
-      });
-
-      setAgentRunId(genRes?.run_id || null);
-      setAgentRun(null);
-      if (genRes?.run_id) setAgentModalVisible(true);
-
-      message.success('已提交 Agent 生成任务');
+      setDraftGenerationId(outlineId);
       setCreateModalVisible(false);
-      resetCreateForm();
+      message.success('已提交大纲生成，完成后可编辑并确认');
       fetchOutlines();
     } catch (e: any) {
       message.error(e?.response?.data?.detail || '创建失败');
     } finally {
       setCreating(false);
+    }
+  };
+
+  const openDraft = (record: any) => setDraft({
+    id: record.id, revision: record.outline_revision,
+    scenes: (record.scenes || []).map((scene: ConfirmedOutlineScene) => ({ ...scene })),
+  });
+
+  const updateDraftScene = (index: number, change: Partial<ConfirmedOutlineScene>) => {
+    setDraft((current) => current && ({ ...current, scenes: current.scenes.map((scene, i) => i === index ? { ...scene, ...change } : scene) }));
+  };
+
+  const saveDraft = async () => {
+    if (!draft) return;
+    if (!draft.scenes.length || draft.scenes.some((scene) => !scene.scene.trim())) {
+      message.warning('请保留至少一个测试点并填写每个测试点的描述');
+      return;
+    }
+    setDraftBusy(true);
+    try {
+      await confirmOutlineDraft(draft.id, draft.revision, draft.scenes);
+      setDraft(null);
+      resetCreateForm();
+      message.success('大纲已确认，可以生成用例');
+      await fetchOutlines();
+    } catch {
+      // API client displays validation or stale revision errors.
+    } finally {
+      setDraftBusy(false);
+    }
+  };
+
+  const retryDraft = async () => {
+    if (retryId == null) return;
+    setDraftBusy(true);
+    try {
+      await retryOutlineDraft(retryId, draftModelId);
+      setRetryId(null);
+      setDraftGenerationId(retryId);
+      await fetchOutlines();
+    } catch {
+      // API client displays errors.
+    } finally {
+      setDraftBusy(false);
     }
   };
 
@@ -317,9 +393,12 @@ export default function TestCaseManage() {
 
   const handleRegenerate = (record: any) => {
     setRegenerateDirty(false);
+    setCountOverrideMode('inherit');
+    setCaseCountTarget(Math.max(record.scenes?.length || 1, 20));
+    setRegenerateModelId(null);
     setRegeneratingId(record.id);
     setRegenerateTemplateId(record.rule_template_id || defaultTemplateId);
-    setRegenerateSkillIds(record.skill_ids || []);
+    setRegenerateSkillIds((record.skill_ids || []).filter((id: number) => !skills.some((skill) => skill.id === id && skill.category === 'api')));
     setRegenerateScenes(record.scenes || []);
     const existingBindings = (record.skill_bindings || (record.skill_ids || []).map((id: number) => ({ skill_id: id, scope: 'global', scene_indices: [] }))) as SkillBinding[];
     setRegenerateSkillBindings(Object.fromEntries(existingBindings.map((binding) => [binding.skill_id, binding])));
@@ -328,10 +407,19 @@ export default function TestCaseManage() {
 
   const handleRegenerateConfirm = async () => {
     if (!regeneratingId) return;
+    if (countOverrideMode === 'fixed_total' && (caseCountTarget < Math.max(1, regenerateScenes.length) || caseCountTarget > 5000)) {
+      message.warning(`本次总数须在 ${Math.max(1, regenerateScenes.length)} 到 5000 之间`);
+      return;
+    }
     setRegenerating(true);
     try {
+      const countOverride: CountOverride | undefined = countOverrideMode === 'adaptive'
+        ? { mode: 'adaptive' }
+        : countOverrideMode === 'fixed_total' ? { mode: 'fixed_total', total: caseCountTarget } : undefined;
       const genRes = await startAgenticGeneration(regeneratingId, {
+        modelConnectionId: regenerateModelId,
         ruleTemplateId: regenerateTemplateId,
+        countOverride,
         skillIds: regenerateSkillIds.length > 0 ? regenerateSkillIds : undefined,
         skillBindings: regenerateSkillIds.map((id) => regenerateSkillBindings[id] || { skill_id: id, scope: 'global', scene_indices: [] }),
       });
@@ -340,7 +428,7 @@ export default function TestCaseManage() {
       setAgentRun(null);
       if (genRes?.run_id) setAgentModalVisible(true);
 
-      message.success('已提交 Agent 重新生成任务');
+      message.success('已提交用例生成任务');
       setRegenerateModalVisible(false);
       setRegeneratingId(null);
       setRegenerateDirty(false);
@@ -354,6 +442,7 @@ export default function TestCaseManage() {
 
   const openCreateModal = () => {
     resetCreateForm();
+    setModelId(null);
     setCreateModalVisible(true);
   };
 
@@ -452,7 +541,7 @@ export default function TestCaseManage() {
       dataIndex: 'status',
       key: 'status',
       width: 100,
-      render: (t: string) => <StatusTag status={t} mapping={outlineStatusMap} />,
+      render: (t: string, record: any) => t === 'pending' && record.outline_confirmed_at ? <Tag color="blue">待生成用例</Tag> : <StatusTag status={t} mapping={outlineStatusMap} />,
     },
     {
       title: '进度',
@@ -460,6 +549,8 @@ export default function TestCaseManage() {
       width: 160,
       render: (_: any, record: any) => {
         const total = record.total_scenes ?? 0;
+        if (record.status.startsWith('outline_')) return record.status === 'outline_draft' ? `${total} 个待确认测试点` : record.error_message || '—';
+        if (record.status === 'pending' && record.outline_confirmed_at) return `${total} 个已确认测试点`;
         const isCompleted = record.status === 'completed';
         // 完成后用真实覆盖（有用例的测试点数 covered_scenes）；生成中用已处理测试点展示进度
         const covered = isCompleted
@@ -543,6 +634,17 @@ export default function TestCaseManage() {
       key: 'action',
       width: 200,
       render: (_: any, record: any) => {
+        const canGenerate = hasPermission('testcase:create') && (record.outline_revision == null || user?.is_superuser || user?.id === record.created_by);
+        if (record.status.startsWith('outline_') || (record.status === 'pending' && record.outline_confirmed_at)) {
+          const action = record.status === 'outline_draft'
+            ? { key: 'confirm-outline', label: '编辑并确认大纲', onClick: () => openDraft(record) }
+            : record.status === 'outline_failed'
+              ? { key: 'retry-outline', label: '重试大纲', onClick: () => { setDraftModelId(null); setRetryId(record.id); } }
+              : record.status === 'pending'
+                ? { key: 'start-cases', label: '生成用例', onClick: () => handleRegenerate(record) }
+                : null;
+          return <ActionButtonGroup actions={canGenerate && action ? [action] : []} moreActions={canGenerate && hasPermission('testcase:delete') && record.status !== 'outline_generating' ? [{ key: 'delete', label: '删除', danger: true, onClick: () => Modal.confirm({ title: '删除此大纲？', onOk: () => handleDelete(record.id) }) }] : []} />;
+        }
         const actions = [
           {
             key: 'view-progress',
@@ -574,7 +676,7 @@ export default function TestCaseManage() {
           },
         ];
         const moreActions = [
-          hasPermission('testcase:create') && {
+          canGenerate && record.status !== 'generating' && {
             key: 'regenerate',
             icon: <ReloadOutlined />,
             label: '重新生成',
@@ -598,7 +700,7 @@ export default function TestCaseManage() {
 
   const createButton = hasPermission('testcase:create') ? (
     <Button type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>
-      生成测试用例
+      AI 生成测试大纲
     </Button>
   ) : null;
 
@@ -615,6 +717,7 @@ export default function TestCaseManage() {
             <Button icon={<ReloadOutlined />} loading={loading} onClick={() => fetchOutlines()}>
               刷新
             </Button>
+            {hasPermission('testcase:create') && <Button onClick={() => navigate('/settings/models')}>生成模型</Button>}
             {createButton}
           </Space>
         }
@@ -634,12 +737,12 @@ export default function TestCaseManage() {
 
       {/* 新建大纲 Modal */}
       <Modal
-        title="生成测试用例"
+        title="从需求生成测试大纲"
         open={createModalVisible}
         onCancel={requestCloseCreateModal}
         onOk={handleCreate}
         confirmLoading={creating}
-        okText="创建并生成"
+        okText="生成大纲"
         cancelText="取消"
         width={720}
       >
@@ -663,6 +766,7 @@ export default function TestCaseManage() {
             <Form.Item label="关联知识库分类" extra="选择后，系统会检索相关业务文档作为生成参考。">
               <TreeSelect treeData={categoryTreeData} value={selectedCategoryIds} onChange={(value) => setSelectedCategoryIds(value as number[])} treeCheckable showCheckedStrategy={TreeSelect.SHOW_PARENT} placeholder="选择业务模块分类" style={{ width: '100%' }} allowClear maxTagCount={3} />
             </Form.Item>
+            <Form.Item label="生成模型"><GenerationModelSelect value={modelId} onChange={setModelId} /></Form.Item>
             <Form.Item label="规则模板" extra="默认使用个人默认模板；未设置时使用系统默认规则。">
               <Select placeholder="选择规则模板（可选）" value={selectedRuleTemplateId} onChange={(val) => setSelectedRuleTemplateId(val)} allowClear loading={ruleTemplates.length === 0} options={ruleTemplates.map((t) => ({ label: `${t.name} ${t.visibility === 'system' ? '[系统]' : t.visibility === 'public' ? '[公开]' : '[私有]'}`, value: t.id }))} />
             </Form.Item>
@@ -671,7 +775,7 @@ export default function TestCaseManage() {
                 const ids = val as number[];
                 setSelectedSkillIds(ids);
                 setSelectedSkillBindings((current) => Object.fromEntries(ids.map((id) => [id, current[id] || { skill_id: id, scope: skills.find((skill) => skill.id === id)?.category === 'general' ? 'global' : 'auto', scene_indices: [] }])));
-              }} allowClear loading={skills.length === 0} options={skills.map((s) => ({ label: `${s.name} [${s.category}] ${s.visibility === 'system' ? '[系统]' : s.visibility === 'public' ? '[公开]' : '[私有]'}`, value: s.id }))} />
+              }} allowClear options={functionalSkills.map((s) => ({ label: s.name, value: s.id }))} />
             </Form.Item>
             {selectedSkillIds.map((id) => (
               <Form.Item key={id} label={skills.find((skill) => skill.id === id)?.name || `Skill ${id}`}>
@@ -686,35 +790,63 @@ export default function TestCaseManage() {
           </section>
 
           <section className="testcase-form-section">
-            <h3>大纲内容</h3>
+            <h3>需求材料</h3>
             {(inputMode === 'file_only' || inputMode === 'mixed') && (
-              <Form.Item label="上传大纲文件" required>
-                <Upload beforeUpload={() => false} onChange={(info: any) => { const nextFile = info.file?.originFileObj || info.file; if (nextFile && nextFile instanceof File) setFile(nextFile); }} onRemove={() => setFile(null)} maxCount={1} accept=".xmind,.md,.xlsx,.xls">
+              <Form.Item label="上传需求文件" required>
+                <Upload beforeUpload={() => false} onChange={(info: any) => { const nextFile = info.file?.originFileObj || info.file; if (nextFile && nextFile instanceof File) setFile(nextFile); }} onRemove={() => setFile(null)} maxCount={1} accept=".docx,.pdf,.txt,.xmind,.md,.xlsx,.xls">
                   <Button icon={<UploadOutlined />}>{file ? file.name : '选择文件'}</Button>
                 </Upload>
               </Form.Item>
             )}
             {(inputMode === 'text_only' || inputMode === 'mixed') && (
-              <Form.Item label={inputMode === 'text_only' ? '测试大纲文字' : '补充文字'} required extra="可指定用例总数，例如：本次共生成 20 条用例。">
-                <Input.TextArea placeholder={inputMode === 'text_only' ? '输入测试大纲内容，系统将提取场景并生成用例。' : '补充测试要求、关注重点或特殊场景说明。'} value={supplement} onChange={(e) => setSupplement(e.target.value)} rows={6} maxLength={5000} showCount />
+              <Form.Item label={inputMode === 'text_only' ? '需求描述' : '补充需求'} required={inputMode === 'text_only'}>
+                <Input.TextArea placeholder="描述业务流程、规则和预期行为" value={supplement} onChange={(e) => setSupplement(e.target.value)} rows={6} maxLength={5000} showCount />
               </Form.Item>
             )}
           </section>
         </Form>
       </Modal>
 
+      <Modal title="编辑并确认测试大纲" open={Boolean(draft)} width={820} okText="确认大纲" cancelText="稍后确认" confirmLoading={draftBusy}
+        onOk={() => void saveDraft()} onCancel={() => { if (!draftBusy) setDraft(null); }}>
+        <Alert type="info" showIcon message="确认后可基于这些测试点生成用例。" />
+        <div className="testcase-outline-scenes">
+          {draft?.scenes.map((scene, index) => (
+            <div className="testcase-form-section" key={index}>
+              <Space><strong>测试点 {index + 1}</strong><Button type="text" danger icon={<MinusCircleOutlined />} aria-label={`删除测试点 ${index + 1}`} onClick={() => setDraft((current) => current && ({ ...current, scenes: current.scenes.filter((_, i) => i !== index) }))} /></Space>
+              <Form layout="vertical">
+                <Form.Item label="模块"><Input aria-label={`模块 ${index + 1}`} value={scene.module || ''} maxLength={2000} onChange={(e) => updateDraftScene(index, { module: e.target.value })} /></Form.Item>
+                <Form.Item label="测试点" required><Input.TextArea aria-label={`测试点 ${index + 1}`} value={scene.scene} maxLength={2000} onChange={(e) => updateDraftScene(index, { scene: e.target.value })} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
+                <Form.Item label="需求依据"><Input.TextArea aria-label={`需求依据 ${index + 1}`} value={scene.requirement || ''} maxLength={2000} onChange={(e) => updateDraftScene(index, { requirement: e.target.value })} autoSize /></Form.Item>
+              </Form>
+            </div>
+          ))}
+        </div>
+        <Button icon={<PlusOutlined />} disabled={(draft?.scenes.length || 0) >= 200} onClick={() => setDraft((current) => current && ({ ...current, scenes: [...current.scenes, { scene: '' }] }))}>添加测试点</Button>
+      </Modal>
+
+      <Modal title="重试大纲生成" open={retryId != null} okText="重试" cancelText="取消" confirmLoading={draftBusy}
+        onOk={() => void retryDraft()} onCancel={() => { if (!draftBusy) setRetryId(null); }}>
+        <Form layout="vertical"><Form.Item label="生成模型"><GenerationModelSelect value={draftModelId} onChange={setDraftModelId} /></Form.Item></Form>
+      </Modal>
+
       {/* 重新生成 Modal */}
       <Modal
-        title="重新生成测试用例"
+        title="生成测试用例"
         open={regenerateModalVisible}
         onCancel={requestCloseRegenerateModal}
         onOk={handleRegenerateConfirm}
         confirmLoading={regenerating}
-        okText="重新生成"
+        okText="生成用例"
         cancelText="取消"
         width={480}
       >
         <Form layout="vertical">
+          <Form.Item label="生成模型"><GenerationModelSelect value={regenerateModelId} onChange={(id) => { setRegenerateModelId(id); setRegenerateDirty(true); }} /></Form.Item>
+          <Form.Item label="用例数量" extra="默认按需求覆盖生成，固定总数低于需要的覆盖量时会明确提示缺口。">
+            <Select value={countOverrideMode} options={[{ value: 'inherit', label: '沿用规则模板' }, { value: 'adaptive', label: '按覆盖自适应' }, { value: 'fixed_total', label: '指定本次总数' }]} onChange={(value) => { setCountOverrideMode(value); setRegenerateDirty(true); }} />
+          </Form.Item>
+          {countOverrideMode === 'fixed_total' && <Form.Item label="本次总数"><InputNumber min={Math.max(regenerateScenes.length, 1)} max={5000} precision={0} value={caseCountTarget} onChange={(value) => { if (value != null) setCaseCountTarget(value); }} /></Form.Item>}
           <Form.Item label="规则模板（可选）">
             <Select
               placeholder="选择规则模板，留空则沿用原模板"
@@ -744,7 +876,7 @@ export default function TestCaseManage() {
               }}
               allowClear
               loading={skills.length === 0}
-              options={skills.map((s) => ({
+              options={functionalSkills.map((s) => ({
                 label: `${s.name} [${s.category}] ${s.visibility === 'system' ? '[系统]' : s.visibility === 'public' ? '[公开]' : '[私有]'}`,
                 value: s.id,
               }))}

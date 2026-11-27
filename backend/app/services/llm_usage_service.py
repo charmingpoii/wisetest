@@ -81,8 +81,9 @@ def record_llm_usage(
         return None
     try:
         input_tokens, output_tokens, total_tokens = _extract_usage(response)
-        model_name = model or settings.LLM_MODEL
-        cost = estimate_cost(input_tokens, output_tokens, model_name)
+        from app.services.model_runtime import current_model, uses_custom_model
+        model_name = model or current_model()
+        cost = estimate_cost(input_tokens, output_tokens, model_name) if model_name == settings.LLM_MODEL and not uses_custom_model() else None
         usage = LLMUsage(
             outline_id=outline_id,
             scene_index=scene_index,

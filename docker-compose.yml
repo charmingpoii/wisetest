@@ -108,6 +108,8 @@ services:
     environment:
       APP_ENV: ${APP_ENV:-development}
       AUTO_CREATE_DB: "false"
+      AUTOMATION_POSTMAN_API_KEY: ${AUTOMATION_POSTMAN_API_KEY:-}
+      AUTOMATION_POSTMAN_COLLECTION_UIDS: ${AUTOMATION_POSTMAN_COLLECTION_UIDS:-}
       BACKGROUND_JOBS_INLINE: "false"
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set}
       # 覆盖 .env 中的 localhost 为容器内服务名
@@ -163,7 +165,7 @@ services:
     container_name: rag_worker_testcases
     environment:
       <<: *worker-environment
-      WORKER_TASK_TYPES: testcase.generate,testcase.agentic
+      WORKER_TASK_TYPES: testcase.generate,testcase.agentic,testcase.outline_draft
       LLM_GENERATION_CONCURRENCY: ${TESTCASE_LLM_CONCURRENCY:-3}
 
   worker-auto-test:

@@ -13,7 +13,7 @@ from app.core.files import resolve_managed_file
 from app.core.logging import LOGGER as logger
 from app.core.time import utc_now
 from app.core.uploads import save_managed_upload
-from app.db.models import User, TestCaseOutline, TestCase, TestCaseGenerationRun
+from app.db.models import User, TestCaseOutline, TestCase, TestCaseGenerationRun, TestCaseRuleTemplate
 from app.services.llm_usage_service import get_outline_usage_summary, get_outlines_usage_summaries
 from app.services.job_service import cancel_testcase_generation, enqueue_job
 from app.services.agentic_service import get_generation_run
@@ -29,10 +29,11 @@ from app.services.testcase_service import (
     _load_skills_content,
 )
 from app.services.audit_service import log_audit
+from app.services.model_runtime import routed_revision
 from app.services.skill_service import validate_skill_ids
 from app.services.rule_template_service import validate_rule_template_id
 from app.services.testcase_execution_config import normalize_bindings, normalize_rule_config
-from app.schemas.testcase import TestCaseOutlineOut, TestCaseOut
+from app.schemas.testcase import OutlineConfirmation, TestCaseOutlineOut, TestCaseOut
 from app.schemas.testcase import TestCaseList
 
 router = APIRouter(prefix="/testcases", tags=["测试用例管理"])
@@ -129,12 +130,12 @@ def _sync_outline_completion_from_coverage(db: Session, outline: TestCaseOutline
     return covered_scenes
 
 
-def _save_upload_file(upload_file) -> tuple:
+def _save_upload_file(upload_file, *, requirements=False) -> tuple:
     """Save uploaded file and return (filename, file_path, file_type)."""
     original_name, _, file_path, _ = save_managed_upload(
         upload_file.file,
         upload_file.filename,
-        allowed_extensions={".xmind", ".md", ".xlsx", ".xls"},
+        allowed_extensions={".xmind", ".md", ".xlsx", ".xls"} | ({".docx", ".pdf", ".txt"} if requirements else set()),
         max_size=settings.MAX_UPLOAD_SIZE,
         prefix="outline_",
     )
@@ -274,6 +275,8 @@ async def create_outline_agentic(
     skill_bindings: str = Form(None),
     experiment_id: str = Form(None),
     generation_version: str = Form(None),
+    draft_first: bool = Form(False),
+    model_connection_id: int = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(check_permission("testcase:create"))
 ):
@@ -282,7 +285,7 @@ async def create_outline_agentic(
     场景解析推迟到 /generate-agentic 的 ParserAgent 阶段执行，
     避免 Docker 环境 LLM 不可达时创建大纲也失败。
     """
-    if not file and not supplement:
+    if not file and not (supplement or "").strip():
         raise HTTPException(status_code=400, detail="请上传文件或输入补充文字，至少提供一种输入")
 
     parsed_category_ids = None
@@ -304,6 +307,8 @@ async def create_outline_agentic(
         effective_template_id = current_user.default_rule_template_id
     effective_template_id = _validate_rule_id(effective_template_id, db, current_user)
 
+    from app.services.model_connection_service import snapshot
+    selected_model = snapshot(db, model_connection_id, current_user) if draft_first else None
     file_path = None
     file_name = None
     file_type = None
@@ -311,12 +316,12 @@ async def create_outline_agentic(
 
     if file:
         try:
-            file_name, file_path, file_type = _save_upload_file(file)
+            file_name, file_path, file_type = _save_upload_file(file, requirements=draft_first)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
     parsed_scenes = []
-    if any(binding["scope"] == "manual" for binding in parsed_bindings):
+    if not draft_first and any(binding["scope"] == "manual" for binding in parsed_bindings):
         try:
             parsed_scenes, content = parse_outline(file_path, file_type, supplement_text=supplement)
             parsed_bindings = normalize_bindings(parsed_bindings, scene_count=len(parsed_scenes))
@@ -329,7 +334,8 @@ async def create_outline_agentic(
         file_path=file_path,
         content=content,
         supplement=supplement,
-        status="pending",
+        status="outline_generating" if draft_first else "pending",
+        outline_revision=1 if draft_first else None,
         total_scenes=len(parsed_scenes),
         generated_count=0,
         category_ids=parsed_category_ids,
@@ -343,8 +349,12 @@ async def create_outline_agentic(
         created_by=current_user.id,
     )
     db.add(outline)
-    db.commit()
-    db.refresh(outline)
+    if draft_first:
+        db.flush()
+        _queue_outline_draft(db, outline, current_user, selected_model)
+    else:
+        db.commit()
+        db.refresh(outline)
 
     log_audit(
         db, current_user, "create", "testcase",
@@ -363,9 +373,69 @@ async def create_outline_agentic(
 
     return {
         "code": 200,
-        "message": "创建成功，请调用 /generate-agentic 启动 Agent 生成",
+        "message": "已提交大纲生成" if draft_first else "创建成功，请调用 /generate-agentic 启动 Agent 生成",
         "data": TestCaseOutlineOut.model_validate(outline).model_dump(),
     }
+
+
+def _queue_outline_draft(db, outline, user, model):
+    enqueue_job(db, "testcase.outline_draft", {
+        "outline_id": outline.id, "revision": outline.outline_revision, "model": model,
+    }, created_by=user.id, max_attempts=1, dedupe_key=f"testcase.outline_draft:{outline.id}:{outline.outline_revision}")
+    db.refresh(outline)
+
+
+def _get_editable_outline(db, outline_id, user):
+    outline = db.query(TestCaseOutline).filter(TestCaseOutline.id == outline_id).with_for_update().first()
+    if not outline:
+        raise HTTPException(status_code=404, detail="大纲不存在")
+    if outline.outline_revision is not None and outline.created_by != user.id and not user.is_superuser:
+        raise HTTPException(status_code=403, detail="仅创建者或管理员可操作此大纲")
+    return outline
+
+
+@router.post("/outlines/{outline_id}/retry-draft")
+def retry_outline_draft(
+    outline_id: int, model_connection_id: int = Form(None), db: Session = Depends(get_db),
+    user: User = Depends(check_permission("testcase:create")),
+):
+    from app.services.model_connection_service import snapshot
+
+    outline = _get_editable_outline(db, outline_id, user)
+    if outline.status != "outline_failed" or outline.outline_revision is None:
+        raise HTTPException(status_code=409, detail="当前大纲不能重试")
+    selected_model = snapshot(db, model_connection_id, user)
+    outline.outline_revision += 1
+    outline.status = "outline_generating"
+    outline.error_message = None
+    _queue_outline_draft(db, outline, user, selected_model)
+    return {"code": 200, "data": TestCaseOutlineOut.model_validate(outline).model_dump()}
+
+
+@router.put("/outlines/{outline_id}/confirm")
+def confirm_outline_draft(
+    outline_id: int, payload: OutlineConfirmation, request: Request, db: Session = Depends(get_db),
+    user: User = Depends(check_permission("testcase:create")),
+):
+    outline = _get_editable_outline(db, outline_id, user)
+    if outline.status != "outline_draft" or outline.outline_revision != payload.revision:
+        raise HTTPException(status_code=409, detail="大纲已更新，请刷新后再确认")
+    choices = [(item.module, item.scene) for item in payload.scenes]
+    if len(set(choices)) != len(choices):
+        raise HTTPException(status_code=400, detail="同一模块下的测试点不能重复")
+    try:
+        outline.skill_bindings = normalize_bindings(outline.skill_bindings, scene_count=len(payload.scenes))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    outline.scenes = [item.model_dump() for item in payload.scenes]
+    outline.total_scenes = len(payload.scenes)
+    outline.outline_revision += 1
+    outline.outline_confirmed_at = utc_now()
+    outline.status = "pending"
+    db.commit()
+    log_audit(db, user, "update", "testcase", resource_id=outline_id, request=request,
+              detail={"operation": "confirm_outline", "scene_count": len(payload.scenes)})
+    return {"code": 200, "data": TestCaseOutlineOut.model_validate(outline).model_dump()}
 
 
 @router.post("/outlines/{outline_id}/generate-agentic")
@@ -376,16 +446,19 @@ def generate_agentic(
     skill_ids: str = Form(None),
     skill_bindings: str = Form(None),
     count_override: str = Form(None),
-    max_review_rounds: int = Form(2),
+    model_connection_id: int = Form(None),
+    max_review_rounds: int = Form(2, ge=0, le=4),
     enable_planner: bool = Form(True),
     enable_reviewer: bool = Form(True),
     db: Session = Depends(get_db),
     current_user: User = Depends(check_permission("testcase:create"))
 ):
     """触发 Agentic 测试用例生成流程。"""
-    outline = db.query(TestCaseOutline).filter(TestCaseOutline.id == outline_id).first()
-    if not outline:
-        raise HTTPException(status_code=404, detail="大纲不存在")
+    outline = _get_editable_outline(db, outline_id, current_user)
+    if outline.outline_revision is not None and outline.outline_confirmed_at is None:
+        raise HTTPException(status_code=409, detail="请先确认测试大纲")
+    if outline.status == "generating":
+        raise HTTPException(status_code=409, detail="此大纲已有运行中的用例生成任务")
 
     parsed_skill_ids = _parse_and_validate_skill_ids(
         skill_ids,
@@ -405,12 +478,24 @@ def generate_agentic(
     if count_override:
         try:
             parsed_count_override = json.loads(count_override)
-            normalize_rule_config({"count_policy": parsed_count_override})
-        except (json.JSONDecodeError, ValueError) as exc:
+            if not isinstance(parsed_count_override, dict):
+                raise ValueError("请提供对象")
+        except ValueError as exc:
             raise HTTPException(status_code=400, detail=f"count_override invalid: {exc}") from exc
 
     effective_template_id = rule_template_id or outline.rule_template_id
     effective_template_id = _validate_rule_id(effective_template_id, db, current_user)
+    template = db.get(TestCaseRuleTemplate, effective_template_id) if effective_template_id else None
+    try:
+        policy = {**normalize_rule_config(template.execution_config if template else None)["count_policy"], **(parsed_count_override or {})}
+        policy = normalize_rule_config({"count_policy": policy})["count_policy"]
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=f"无效的用例数量规则：{exc}") from exc
+    if outline.outline_confirmed_at and policy["mode"] == "fixed_total" and policy["total"] < len(outline.scenes or []):
+        raise HTTPException(status_code=400, detail=f"固定总数至少为 {len(outline.scenes)}，才能给每个确认的测试点分配用例")
+
+    from app.services.model_connection_service import snapshot
+    selected_model = snapshot(db, model_connection_id, current_user)
 
     # 标记为生成中
     from sqlalchemy import update
@@ -419,20 +504,17 @@ def generate_agentic(
         .where(TestCaseOutline.id == outline_id)
         .values(
             status="generating",
-            total_scenes=0,
+            total_scenes=len(outline.scenes or []) if outline.outline_confirmed_at else 0,
             processed_scenes=0,
             generated_count=0,
             result_file_path=None,
             error_message=None,
         )
     )
-    db.commit()
-
     # 提前创建 run 记录，让前端可以立即拿到 run_id 轮询
-    run = TestCaseGenerationRun(outline_id=outline_id, status="pending")
+    run = TestCaseGenerationRun(outline_id=outline_id, status="pending", created_by=current_user.id, effective_config={"model": selected_model})
     db.add(run)
-    db.commit()
-    db.refresh(run)
+    db.flush()
     run_id_for_task = run.id
 
     outline_id_for_task = outline.id
@@ -697,6 +779,8 @@ def regenerate_outline(
     if not outline:
         raise HTTPException(status_code=404, detail="大纲不存在")
 
+    if outline.outline_revision is not None:
+        raise HTTPException(status_code=409, detail="已启用大纲确认，请使用 Agent 用例生成入口")
     effective_template_id = rule_template_id or outline.rule_template_id
     effective_template_id = _validate_rule_id(effective_template_id, db, current_user)
 
@@ -1064,10 +1148,12 @@ def finish_outline_review(
 
 
 @router.post("/test-cases/{case_id}/regenerate")
+@routed_revision
 def regenerate_test_case(
     request: Request,
     case_id: int,
     instruction: str = Form(""),
+    model_connection_id: int = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(check_permission("testcase:create"))
 ):
@@ -1106,11 +1192,11 @@ def regenerate_test_case(
             requirement=requirement,
             iteration_version=iteration_version,
             supplement=supplement,
-            rule_template_id=outline.rule_template_id if outline else None,
-            skill_ids=outline.skill_ids if outline else None,
+            rules_content=_load_test_case_rules(template_id=outline.rule_template_id, db=db) if outline else "",
+            skills_content=_load_skills_content(skill_ids=outline.skill_ids, db=db) if outline else "",
             scene_index=scene_idx,
             scene_count=len(scenes) or 1,
-            db=db,
+            outline_id=case.outline_id,
             max_cases_per_scene=1,
             extra_instruction=instruction,
             max_retries=2,
@@ -1132,7 +1218,7 @@ def regenerate_test_case(
     case.steps = new.get("steps", [])
     case.expected_result = new.get("expected_result")
     case.test_data = new.get("test_data")
-    case.approval_status = "approved"
+    case.approval_status = "pending"
     db.commit()
     db.refresh(case)
 
@@ -1147,19 +1233,23 @@ def regenerate_test_case(
 
 
 @router.post("/outlines/{outline_id}/scenes/{scene_index}/regenerate")
+@routed_revision
 def regenerate_scene_cases(
     request: Request,
     outline_id: int,
     scene_index: int,
     instruction: str = Form(""),
+    model_connection_id: int = Form(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(check_permission("testcase:create"))
 ):
     """按用户指令对某个测试点（场景）重新生成用例，替换该测试点下的全部用例。"""
-    outline = db.query(TestCaseOutline).filter(TestCaseOutline.id == outline_id).first()
-    if not outline:
-        raise HTTPException(status_code=404, detail="大纲不存在")
+    outline = _get_editable_outline(db, outline_id, current_user)
+    if outline.status == "generating":
+        raise HTTPException(status_code=409, detail="请等待当前用例生成完成后再重生成测试点")
 
+    if outline.outline_revision is not None and outline.outline_confirmed_at is None:
+        raise HTTPException(status_code=409, detail="请先确认测试大纲")
     scenes = outline.scenes or []
     if not (0 <= scene_index < len(scenes)):
         raise HTTPException(status_code=400, detail=f"scene_index 越界（应在 0~{max(0, len(scenes) - 1)} 之间）")
@@ -1181,9 +1271,14 @@ def regenerate_scene_cases(
     skills_content = _load_skills_content(skill_ids=outline.skill_ids, db=db)
 
     # 数量预算（沿用批量生成口径：余数均摊，取该场景的配额）
-    expected_total = _parse_expected_case_count(supplement)
-    budgets = _distribute_scene_budget(expected_total, len(scenes))
-    max_per_scene = budgets[scene_index] if scene_index < len(budgets) else None
+    if outline.outline_confirmed_at:
+        latest_run = db.query(TestCaseGenerationRun).filter_by(outline_id=outline_id).order_by(TestCaseGenerationRun.id.desc()).first()
+        plan = (latest_run.plan_summary or {}).get(str(scene_index), {}) if latest_run else {}
+        max_per_scene = plan.get("max_count")
+    else:
+        expected_total = _parse_expected_case_count(supplement)
+        budgets = _distribute_scene_budget(expected_total, len(scenes))
+        max_per_scene = budgets[scene_index] if scene_index < len(budgets) else None
 
     try:
         results = _generate_test_case_with_retry(
@@ -1204,6 +1299,8 @@ def regenerate_scene_cases(
         raise HTTPException(status_code=500, detail=f"重新生成失败: {str(e)}")
 
     results = _validate_and_clean_cases(results)
+    if max_per_scene is not None:
+        results = results[:max(0, int(max_per_scene))]
     if not results:
         raise HTTPException(status_code=422, detail="重新生成结果未通过质量校验，请调整指令后重试")
 
@@ -1231,7 +1328,7 @@ def regenerate_scene_cases(
             scene_index=scene_index,
             match_status="matched",
             matched_by="ai",
-            approval_status="approved",
+            approval_status="pending",
             experiment_id=outline.experiment_id,
             generation_version=outline.generation_version,
         )

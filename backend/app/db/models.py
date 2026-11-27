@@ -5,6 +5,24 @@ from app.core.time import utc_now
 from app.db.base import Base
 
 
+class ModelConnection(Base):
+    __tablename__ = "model_connections"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(100), nullable=False)
+    base_url = Column(String(500), nullable=False)
+    model = Column(String(150), nullable=False)
+    protocol = Column(String(24), nullable=False, default="chat_completions", server_default="chat_completions")
+    api_key_encrypted = Column(Text, nullable=False)
+    request_headers_encrypted = Column(Text, nullable=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    shared = Column(Boolean, nullable=False, default=False)
+    active = Column(Boolean, nullable=False, default=True)
+    revision = Column(Integer, nullable=False, default=1)
+    checked_revision = Column(Integer, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+
+
 class Menu(Base):
     __tablename__ = "menus"
 
@@ -472,6 +490,8 @@ class TestCaseOutline(Base):
     skill_bindings = Column(JSON, nullable=True)
     # 持久化解析后的大纲测试点列表
     scenes = Column(JSON, nullable=True)
+    outline_revision = Column(Integer, nullable=True)
+    outline_confirmed_at = Column(DateTime, nullable=True)
     # 实验追踪字段，用于区分不同检索策略 / Agent 配置的生成条件
     experiment_id = Column(String(100), nullable=True, index=True)
     generation_version = Column(String(50), nullable=True)
@@ -529,6 +549,7 @@ class TestCaseGenerationRun(Base):
     plan_summary = Column(JSON, nullable=True)
     review_summary = Column(JSON, nullable=True)
     effective_config = Column(JSON, nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     scene_skill_snapshots = Column(JSON, nullable=True)
     count_diagnostics = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=utc_now)

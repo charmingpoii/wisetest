@@ -61,13 +61,14 @@ const handleResponse = (response: AxiosResponse<ApiResponse>) => {
   return data.data;
 };
 
-const handleResponseError = (error: AxiosError<{ message?: string }>) => {
+const handleResponseError = (error: AxiosError<{ message?: string; detail?: unknown }>) => {
   if (error.response?.status === 401) {
     message.error('登录已过期，请重新登录');
     useAuthStore.getState().logout();
     window.location.href = '/login';
   } else {
-    message.error(error.response?.data?.message || '网络请求失败');
+    const detail = error.response?.data?.detail;
+    message.error(error.response?.data?.message || (typeof detail === 'string' ? detail : '网络请求失败'));
   }
   return Promise.reject(error);
 };

@@ -70,7 +70,7 @@ def test_planner_respects_total_budget(mock_rag_service):
 
     assert len(state.plan) == 2
     assert sum(p.base_count for p in state.plan.values()) == 3
-    assert sum(p.target_count for p in state.plan.values()) == 5
+    assert sum(p.target_count for p in state.plan.values()) == 3
     assert all(p.coverage_dimensions for p in state.plan.values())
 
 
@@ -104,6 +104,23 @@ def test_planner_batches_large_outlines(mock_rag_service):
     assert structured_llm.invoke.call_count == 3
     assert list(state.plan) == list(range(26))
     assert all(plan.target_count == 2 for plan in state.plan.values())
+
+
+def test_planner_worker_uses_the_selected_model(monkeypatch):
+    from app.services.model_runtime import current_model, model_scope
+
+    models = []
+
+    def select_model(*args, **kwargs):
+        models.append(current_model())
+        return MagicMock(invoke=_response_for_messages)
+
+    monkeypatch.setattr('app.agents.planner_agent.routed_structured_llm', select_model)
+    with model_scope({'model': 'selected-provider-model'}):
+        state = PlannerAgent().run(TestCaseGenerationState(outline_id=1, scenes=[{'scene': 'A'}]))
+
+    assert models == ['selected-provider-model']
+    assert state.plan[0].target_count == 2
 
 
 def test_planner_falls_back_only_for_failed_batch(mock_rag_service):
@@ -315,9 +332,9 @@ def test_planner_accepts_scenario_id_alias(mock_rag_service):
 @pytest.mark.parametrize(
     ("count_policy", "expected_targets", "expected_max"),
     [
-        ({"mode": "one_per_scene"}, [2] * 26, [3] * 26),
-        ({"mode": "fixed_per_scene", "per_scene": 4}, [4] * 26, [6] * 26),
-        ({"mode": "fixed_total", "total": 52}, [2] * 26, [4] * 26),
+        ({"mode": "one_per_scene"}, [1] * 26, [1] * 26),
+        ({"mode": "fixed_per_scene", "per_scene": 4}, [4] * 26, [4] * 26),
+        ({"mode": "fixed_total", "total": 52}, [2] * 26, [2] * 26),
     ],
 )
 def test_planner_preserves_rule_counts_across_batches(
@@ -383,6 +400,7 @@ def test_planner_adaptive_fallback_uses_maximum_not_exact_count(mock_rag_service
 
     assert all(plan.target_count == 3 for plan in state.plan.values())
     assert all(plan.max_count == 3 for plan in state.plan.values())
+    assert all(not plan.count_enforced for plan in state.plan.values())
     assert state.count_diagnostics["target_total"] == 9
     assert state.count_diagnostics["max_by_scene"] == {"0": 3, "1": 3, "2": 3}
 
@@ -399,8 +417,8 @@ def test_planner_fallback_on_llm_failure(mock_rag_service):
 
     assert len(state.plan) == 3
     assert sum(p.base_count for p in state.plan.values()) == 6
-    assert sum(p.target_count for p in state.plan.values()) == 12
-    assert all(p.max_count == p.target_count == 4 for p in state.plan.values())
+    assert sum(p.target_count for p in state.plan.values()) == 6
+    assert all(p.max_count == p.target_count == 2 for p in state.plan.values())
     assert any(log.event == "batch_fallback" for log in state.logs)
     completed_log = next(log for log in reversed(state.logs) if log.event == "completed")
     assert completed_log.meta["planning_mode"] == "partial_fallback"
@@ -443,8 +461,8 @@ def test_planner_conservatively_activates_required_condition_on_llm_failure():
     fact = next(item for item in plan.condition_facts if item.predicate == "has_boundary_input")
     assert fact.matched is True
     assert fact.matched_by == "fallback"
-    assert plan.target_count == 2
-    assert plan.max_count == 2
+    assert plan.target_count == plan.max_count == 1
+    assert any("cannot cover" in message for message in plan.diagnostics)
     assert "boundary" in plan.coverage_dimensions
 
 
@@ -485,3 +503,8 @@ def test_planner_enforces_skill_retrieval_boundary_and_suffixes():
     second = ScenePlan(scene_index=0, target_count=1, retrieval_plan=RetrievalPlan(enabled=True, top_k=5))
     PlannerAgent()._finalize_scene_plan(state, second, 1, llm_failed=False)
     assert second.retrieval_plan.enabled is False
+
+
+def test_scene_plan_accepts_null_optional_retrieval_plan():
+    plan = ScenePlanOutput.model_validate({"plans": [{"scene_index": 0, "retrieval_plan": None}]})
+    assert plan.plans[0].retrieval_plan == RetrievalPlan()

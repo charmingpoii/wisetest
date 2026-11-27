@@ -83,7 +83,7 @@ class FormatterAgent(BaseAgent):
                 "actual": actual_by_scene.get(scene_index, 0),
             }
             for scene_index, plan in state.plan.items()
-            if plan.target_count is not None and actual_by_scene.get(scene_index, 0) < plan.target_count
+            if plan.count_enforced and plan.target_count is not None and actual_by_scene.get(scene_index, 0) < plan.target_count
         ]
         state.count_diagnostics["actual_total"] = len(all_cases)
         state.count_diagnostics["missing_items"] = [
@@ -92,6 +92,8 @@ class FormatterAgent(BaseAgent):
         ] + post_format_count_gaps
 
         # 持久化到数据库
+        from app.services.generation_quality import quality_report
+        state.count_diagnostics['quality_report'] = quality_report(state)
         db = self.db
         if db is None:
             from app.db.session import SessionLocal
@@ -116,9 +118,13 @@ class FormatterAgent(BaseAgent):
                 for review in state.reviews.values()
                 if not review.passed or review.missing_required_items
             ]
-            if missing_scene_indices or failed_reviews or post_format_count_gaps or state.status == "partial_failed":
+            quality = state.count_diagnostics['quality_report']
+            requirement_gaps = quality['requirement_count'] - quality['covered_requirement_count']
+            if missing_scene_indices or failed_reviews or post_format_count_gaps or requirement_gaps or state.status == "partial_failed":
                 final_status = "partial_failed"
                 reasons = []
+                if requirement_gaps:
+                    reasons.append(f"{requirement_gaps} 个原文需求项缺少通过评审的用例证据")
                 if missing_scene_indices:
                     reasons.append(f"{len(missing_scene_indices)} 个测试点未覆盖")
                 if failed_reviews:
@@ -192,7 +198,7 @@ class FormatterAgent(BaseAgent):
                 scene_index=case.get("scene_index"),
                 match_status="matched" if score >= 0.3 else "unmatched",
                 matched_by="ai",
-                approval_status="approved",
+                approval_status="pending",
                 experiment_id=state.experiment_id,
                 generation_version=state.generation_version,
             )

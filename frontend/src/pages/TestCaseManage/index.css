@@ -4,6 +4,12 @@
   min-width: 0;
 }
 
+.testcase-outline-scenes {
+  max-height: 52vh;
+  overflow: auto;
+  margin: 12px 0;
+}
+
 .testcase-page .page-header {
   margin-bottom: 6px;
 }

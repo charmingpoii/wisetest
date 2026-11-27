@@ -98,6 +98,16 @@ export interface GenerationRun {
 }
 
 export type SkillBindingScope = 'global' | 'auto' | 'manual';
+export interface ConfirmedOutlineScene {
+  scene: string;
+  requirement?: string | null;
+  module?: string | null;
+  iteration_version?: string | null;
+}
+export type CountOverride =
+  | { mode: 'adaptive' | 'one_per_scene' }
+  | { mode: 'fixed_per_scene'; per_scene: number }
+  | { mode: 'fixed_total'; total: number };
 export interface SkillBinding {
   skill_id: number;
   scope: SkillBindingScope;
@@ -113,6 +123,8 @@ export const createOutlineAgentic = (
     ruleTemplateId?: number | null;
     skillIds?: number[];
     skillBindings?: SkillBinding[];
+    draftFirst?: boolean;
+    modelConnectionId?: number | null;
   },
   onProgress?: (percent: number) => void
 ) => {
@@ -130,6 +142,8 @@ export const createOutlineAgentic = (
     formData.append('skill_ids', JSON.stringify(data.skillIds));
   }
   if (data.skillBindings) formData.append('skill_bindings', JSON.stringify(data.skillBindings));
+  if (data.draftFirst) formData.append('draft_first', 'true');
+  if (data.modelConnectionId != null) formData.append('model_connection_id', String(data.modelConnectionId));
   return request.post('/testcases/outlines/create-agentic', formData, {
     onUploadProgress: (e: AxiosProgressEvent) => {
       if (e.total && onProgress) {
@@ -145,13 +159,15 @@ export const startAgenticGeneration = (
     ruleTemplateId?: number | null;
     skillIds?: number[];
     skillBindings?: SkillBinding[];
-    countOverride?: { mode: 'adaptive' | 'one_per_scene' | 'fixed_per_scene' | 'fixed_total'; per_scene?: number | null; total?: number | null };
+    countOverride?: CountOverride;
     maxReviewRounds?: number;
+    modelConnectionId?: number | null;
     enablePlanner?: boolean;
     enableReviewer?: boolean;
   }
 ) => {
   const formData = new FormData();
+  if (params?.modelConnectionId != null) formData.append('model_connection_id', String(params.modelConnectionId));
   if (params?.ruleTemplateId != null) {
     formData.append('rule_template_id', String(params.ruleTemplateId));
   }
@@ -230,6 +246,15 @@ export const getOutlines = (params?: any) =>
 export const getOutlineDetail = (id: number) =>
   request.get(`/testcases/outlines/${id}`);
 
+export const confirmOutlineDraft = (id: number, revision: number, scenes: ConfirmedOutlineScene[]) =>
+  request.put(`/testcases/outlines/${id}/confirm`, { revision, scenes });
+
+export const retryOutlineDraft = (id: number, modelConnectionId: number | null) => {
+  const form = new FormData();
+  if (modelConnectionId != null) form.append('model_connection_id', String(modelConnectionId));
+  return request.post(`/testcases/outlines/${id}/retry-draft`, form);
+};
+
 export const deleteOutline = (id: number) =>
   request.delete(`/testcases/outlines/${id}`);
 
@@ -289,15 +314,17 @@ export const finishOutlineReview = (outlineId: number, approvalStatus: 'approved
 };
 
 // 按指令重新生成单条用例（就地更新）
-export const regenerateTestCase = (caseId: number, instruction: string) => {
+export const regenerateTestCase = (caseId: number, instruction: string, modelConnectionId?: number | null) => {
   const formData = new FormData();
   formData.append('instruction', instruction);
+  if (modelConnectionId != null) formData.append('model_connection_id', String(modelConnectionId));
   return request.post(`/testcases/test-cases/${caseId}/regenerate`, formData);
 };
 
 // 按指令对某个测试点（场景）重新生成用例（替换该测试点下全部用例）
-export const regenerateScene = (outlineId: number, sceneIndex: number, instruction: string) => {
+export const regenerateScene = (outlineId: number, sceneIndex: number, instruction: string, modelConnectionId?: number | null) => {
   const formData = new FormData();
   formData.append('instruction', instruction);
+  if (modelConnectionId != null) formData.append('model_connection_id', String(modelConnectionId));
   return request.post(`/testcases/outlines/${outlineId}/scenes/${sceneIndex}/regenerate`, formData);
 };

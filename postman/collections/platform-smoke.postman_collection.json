@@ -1,0 +1,36 @@
+{
+  "info": {
+    "name": "CC-TEST platform smoke",
+    "description": "Local HTTP regression: platform health and authentication boundaries. No credentials or workspace binding required.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [{ "key": "base_url", "value": "http://localhost:8080", "type": "string" }],
+  "item": [
+    {
+      "name": "Health",
+      "request": { "method": "GET", "url": "{{base_url}}/api/health" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Health returns 200', () => pm.response.to.have.status(200));",
+        "pm.test('Health reports ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+      ] } }]
+    },
+    {
+      "name": "Automation settings require authentication",
+      "request": { "method": "GET", "url": "{{base_url}}/api/automation-mcp/settings" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Anonymous settings request is rejected', () => pm.response.to.have.status(401));"
+      ] } }]
+    },
+    {
+      "name": "Performance execution requires authentication",
+      "request": {
+        "method": "POST", "url": "{{base_url}}/api/automation-mcp/k6/load-check",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{}" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Anonymous execution is rejected', () => pm.response.to.have.status(401));"
+      ] } }]
+    }
+  ]
+}

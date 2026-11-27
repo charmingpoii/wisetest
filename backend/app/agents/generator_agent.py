@@ -1,6 +1,7 @@
 """Generator Agent: generate test cases for each scene concurrently."""
 
 import concurrent.futures
+from contextvars import copy_context
 import json
 from typing import Callable, Dict, List, Optional
 
@@ -106,7 +107,7 @@ class GeneratorAgent(BaseAgent):
         for scene_index in targets:
             plan = state.plan.get(scene_index)
             actual = len(state.cases.get(scene_index, []))
-            if plan and plan.target_count is not None and actual < plan.target_count:
+            if plan and plan.count_enforced and plan.target_count is not None and actual < plan.target_count:
                 state.count_diagnostics.setdefault("missing_items", []).append({
                     "scene_index": scene_index,
                     "type": "exact_count",
@@ -151,11 +152,13 @@ class GeneratorAgent(BaseAgent):
             replace_indices = set(review.replace_case_indices if review else [])
             kept_cases = [case for index, case in enumerate(previous_cases) if index not in replace_indices]
             if attempt == 0:
-                generation_limit = target_count or (plan.max_count if plan else None)
+                generation_limit = plan.max_count if plan else None
+                if plan and plan.count_enforced and target_count is not None:
+                    generation_limit = target_count
             else:
                 remaining_capacity = max(0, (plan.max_count if plan and plan.max_count is not None else len(kept_cases) + 3) - len(kept_cases))
                 requested = review.additional_count if review else 0
-                if requested <= 0 and target_count is not None:
+                if requested <= 0 and plan and plan.count_enforced and target_count is not None:
                     requested = max(0, target_count - len(kept_cases))
                 generation_limit = min(remaining_capacity, max(1, requested)) if remaining_capacity else 0
             retry_payload = {
@@ -164,7 +167,23 @@ class GeneratorAgent(BaseAgent):
                 "additional_count": generation_limit if attempt else 0,
                 "review_suggestions": review.suggestions if review else None,
             }
+            if attempt > 0:
+                retry_payload["kept_cases"] = [
+                    {key: case.get(key) for key in ("title", "test_data", "expected_result")}
+                    for case in kept_cases
+                ]
+                retry_payload["cases_to_replace"] = [
+                    {"index": index, "title": case.get("title"), "test_data": case.get("test_data")}
+                    for index, case in enumerate(previous_cases)
+                    if index in replace_indices
+                ]
             extra_instruction = (
+                "SOURCE REQUIREMENTS (facts and expected outcomes must be grounded):\n"
+                + json.dumps([item for item in state.requirements if scene_index in item['scene_indices']], ensure_ascii=False)
+                + "\nDo not assume unspecified UI text, HTTP codes, interface types or persistence side effects. "
+                "Apply only the matched constraints in the scene plan. Keep one case per distinct input and expected outcome; do not invent variants to fill a count. "
+                "On repair, preserve coverage of existing cases and produce only the missing or replacement cases listed below."
+                + "\n"
                 "AUTHORITATIVE SCENE PLAN:\n"
                 + json.dumps(plan.model_dump(mode="json") if plan else {}, ensure_ascii=False)
                 + "\nRETRY INSTRUCTION:\n"
@@ -189,7 +208,7 @@ class GeneratorAgent(BaseAgent):
                     f"[GENERATOR] outline_id={state.outline_id}, "
                     f"scene {scene_index + 1}/{len(state.scenes)}: {scene[:60]}..."
                 )
-                if attempt > 0 and generation_limit <= 0:
+                if generation_limit == 0:
                     return scene_index, kept_cases
                 case_data_list = _generate_test_case_with_retry(
                     scene,
@@ -208,10 +227,12 @@ class GeneratorAgent(BaseAgent):
                     outline_id=state.outline_id,
                 )
                 case_data_list = _validate_and_clean_cases(case_data_list)
+                if attempt > 0 and not case_data_list:
+                    return scene_index, previous_cases
                 case_data_list = self._enforce_output_contract(
                     case_data_list,
                     state.effective_rule_config,
-                    None if attempt > 0 else target_count,
+                    None if attempt > 0 or not (plan and plan.count_enforced) else target_count,
                     generation_limit,
                     state,
                     scene_index,
@@ -233,7 +254,7 @@ class GeneratorAgent(BaseAgent):
                     score = case.pop("_grounding_score", 1.0)
                     case["match_status"] = "matched" if score >= 0.3 else "unmatched"
                     case["matched_by"] = "ai"
-                    case["approval_status"] = "approved"
+                    case["approval_status"] = "pending"
 
                 return scene_index, case_data_list
             except Exception as e:
@@ -247,7 +268,7 @@ class GeneratorAgent(BaseAgent):
 
         results: Dict[int, List[dict]] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
-            futures = {executor.submit(_generate_one, i): i for i in targets}
+            futures = {executor.submit(copy_context().run, _generate_one, i): i for i in targets}
             for future in concurrent.futures.as_completed(futures):
                 scene_index, case_list = future.result()
                 results[scene_index] = case_list

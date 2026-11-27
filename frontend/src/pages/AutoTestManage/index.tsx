@@ -84,6 +84,7 @@ import {
   runAutoTestSchedule,
   updateAutoTestSchedule,
   uploadProject,
+  importPostmanProject,
 } from '@/api/autoTest';
 import { listUIEnvironments, type UIEnvironmentProfile } from '@/api/uiTest';
 import PageHeader from '@/components/PageHeader';
@@ -217,7 +218,7 @@ function AuthFields({ value, onChange }: { value: AuthEnvironmentConfig; onChang
 }
 
 export default function AutoTestManage() {
-  const { hasPermission } = useAuthStore();
+  const { hasPermission, user } = useAuthStore();
   const [projects, setProjects] = useState<AutoTestProject[]>([]);
   const [loading, setLoading] = useState(false);
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('assets');
@@ -234,6 +235,7 @@ export default function AutoTestManage() {
   const [step, setStep] = useState(0);
   const [projectName, setProjectName] = useState('');
   const [sourceFile, setSourceFile] = useState<File | null>(null);
+  const [postmanUid, setPostmanUid] = useState('');
   const [parsedProject, setParsedProject] = useState<AutoTestProject | null>(null);
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [operationSearch, setOperationSearch] = useState('');
@@ -274,7 +276,7 @@ export default function AutoTestManage() {
   const [regenerateNote, setRegenerateNote] = useState('');
 
   const createDirty = view === 'create' && Boolean(
-    projectName.trim() || sourceFile || parsedProject || step > 0 || skillIds.length || supplement.trim()
+    projectName.trim() || sourceFile || postmanUid.trim() || parsedProject || step > 0 || skillIds.length || supplement.trim()
     || clientType !== 'httpx' || authConfig.type !== 'none'
     || (ruleTemplateId && rules.length && ruleTemplateId !== rules[0].id)
   );
@@ -339,6 +341,7 @@ export default function AutoTestManage() {
   }, [view, generationOptionsLoaded, ruleTemplateId]);
 
   const resetCreate = () => {
+    setPostmanUid('');
     setStep(0);
     setProjectName('');
     setSourceFile(null);
@@ -359,18 +362,22 @@ export default function AutoTestManage() {
     setView('create');
   };
 
-  const parseDocument = async () => {
-    if (!projectName.trim() || !sourceFile) {
-      message.warning('请填写项目名称并选择接口文档');
+  const parseDocument = async (fromPostman = false) => {
+    const name = projectName.trim();
+    const uid = postmanUid.trim();
+    if (!name || (fromPostman ? !uid : !sourceFile)) {
+      message.warning(fromPostman ? '请填写项目名称和 Collection UID' : '请填写项目名称并选择接口文档');
       return;
     }
     setSubmitting(true);
     try {
-      const project = await uploadProject(sourceFile, projectName.trim());
+      const project = fromPostman ? await importPostmanProject(uid, name) : await uploadProject(sourceFile!, name);
       setParsedProject(project);
       setSelectedKeys(project.operations.map((item) => item.operation_key));
       setStep(1);
       message.success(`已解析 ${project.operation_count} 个接口`);
+    } catch {
+      // The request client shows the server's error.
     } finally {
       setSubmitting(false);
     }
@@ -770,8 +777,16 @@ export default function AutoTestManage() {
                       <p className="ant-upload-text">拖拽文件到此处，或点击选择文件</p>
                     </Dragger>
                   </Form.Item>
+                  {user?.is_superuser && (
+                    <Form.Item label="或使用 Postman Collection" extra="导入允许列表内的接口定义。请求值、凭据和脚本由项目单独配置。">
+                      <Input value={postmanUid} onChange={(event) => setPostmanUid(event.target.value)} maxLength={65} placeholder="所有者 ID-Collection UUID" />
+                    </Form.Item>
+                  )}
                 </Form>
-                <div className="wizard-actions"><Button type="primary" loading={submitting} onClick={parseDocument}>解析文档</Button></div>
+                <div className="wizard-actions">
+                  <Button type="primary" loading={submitting} onClick={() => void parseDocument()}>解析文档</Button>
+                  {user?.is_superuser && <Button disabled={submitting || !postmanUid.trim()} onClick={() => void parseDocument(true)}>从 Postman 导入</Button>}
+                </div>
               </div>
             )}
 

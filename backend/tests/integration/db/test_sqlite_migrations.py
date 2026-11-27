@@ -39,7 +39,9 @@ def test_sqlite_application_schema_bootstraps_from_empty_database(tmp_path: Path
         foreign_keys = connection.execute("PRAGMA foreign_key_list(llm_usages)").fetchall()
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()}
 
-    assert version == ("20260921_0018",)
+    # The bootstrap must finish at the current migration head, including
+    # model connections, protocol headers, and outline confirmation fields.
+    assert version == ("20261123_0023",)
     assert {"auto_test_executions", "automation_memories"}.issubset(tables)
     assert any(row[2] == "test_case_outlines" and row[6] == "SET NULL" for row in foreign_keys)
 

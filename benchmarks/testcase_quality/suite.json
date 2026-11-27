@@ -1,0 +1,384 @@
+[
+  {
+    "sample_id": "qa-01",
+    "origin": "synthetic_engineering_fixture",
+    "category": "numeric",
+    "source": "An integer field accepts values from 1 through 10 inclusive. Reject out-of-range integers.",
+    "reference_checks": [
+      "0 rejected",
+      "1 accepted",
+      "10 accepted",
+      "11 rejected"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-02",
+    "origin": "synthetic_engineering_fixture",
+    "category": "numeric",
+    "source": "A transfer amount must be between 0.01 and 1000.00 inclusive with at most two decimal places.",
+    "reference_checks": [
+      "0 rejected",
+      "0.01 accepted",
+      "1000 accepted",
+      "1000.01 rejected",
+      "three decimal places rejected"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-03",
+    "origin": "synthetic_engineering_fixture",
+    "category": "numeric",
+    "source": "A password length must be between 8 and 20 characters inclusive.",
+    "reference_checks": [
+      "7 rejected",
+      "8 accepted",
+      "20 accepted",
+      "21 rejected"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-04",
+    "origin": "synthetic_engineering_fixture",
+    "category": "numeric",
+    "source": "A booking permits dates from today through seven days after today inclusive.",
+    "reference_checks": [
+      "yesterday rejected",
+      "today accepted",
+      "day seven accepted",
+      "day eight rejected"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-05",
+    "origin": "synthetic_engineering_fixture",
+    "category": "permissions",
+    "source": "A viewer can read a report but only an editor can modify it.",
+    "reference_checks": [
+      "viewer reads",
+      "viewer modification denied",
+      "editor modifies"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-06",
+    "origin": "synthetic_engineering_fixture",
+    "category": "permissions",
+    "source": "Users may access invoices only in their own tenant even if they know another tenant invoice ID.",
+    "reference_checks": [
+      "own tenant allowed",
+      "other tenant denied",
+      "no cross tenant invoice content"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-07",
+    "origin": "synthetic_engineering_fixture",
+    "category": "permissions",
+    "source": "A disabled account must be denied login and existing sessions must lose access immediately.",
+    "reference_checks": [
+      "login denied",
+      "existing session denied"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-08",
+    "origin": "synthetic_engineering_fixture",
+    "category": "permissions",
+    "source": "An administrator must complete MFA before changing user roles.",
+    "reference_checks": [
+      "MFA missing denied",
+      "completed MFA allowed"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-09",
+    "origin": "synthetic_engineering_fixture",
+    "category": "states",
+    "source": "An order can transition from draft to submitted to approved. Rejected orders may return to draft. Draft orders cannot go directly to approved.",
+    "reference_checks": [
+      "valid approval chain",
+      "rejected to draft",
+      "draft approval denied"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-10",
+    "origin": "synthetic_engineering_fixture",
+    "category": "states",
+    "source": "Only an unpaid order can be cancelled. A paid order requires a refund.",
+    "reference_checks": [
+      "unpaid cancellation",
+      "paid cancellation denied"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-11",
+    "origin": "synthetic_engineering_fixture",
+    "category": "states",
+    "source": "An expired coupon cannot be redeemed. A previously redeemed coupon cannot be redeemed again.",
+    "reference_checks": [
+      "active coupon accepted",
+      "expired denied",
+      "redeemed denied"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-12",
+    "origin": "synthetic_engineering_fixture",
+    "category": "states",
+    "source": "Only the author can edit a draft article. A published article must be unpublished before editing.",
+    "reference_checks": [
+      "author edits draft",
+      "other user denied",
+      "published edit denied"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-13",
+    "origin": "synthetic_engineering_fixture",
+    "category": "concurrency",
+    "source": "Creating a payment twice with the same idempotency key and identical payload must create one payment and return the same result.",
+    "reference_checks": [
+      "one payment",
+      "same result"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-14",
+    "origin": "synthetic_engineering_fixture",
+    "category": "concurrency",
+    "source": "A duplicate successful payment callback must not deduct inventory or credit the merchant twice.",
+    "reference_checks": [
+      "duplicate callback",
+      "one inventory deduction",
+      "one credit"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-15",
+    "origin": "synthetic_engineering_fixture",
+    "category": "concurrency",
+    "source": "Updating an entity requires its current version. A stale version must be rejected without overwriting newer data.",
+    "reference_checks": [
+      "current version accepted",
+      "stale version rejected",
+      "new data preserved"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-16",
+    "origin": "synthetic_engineering_fixture",
+    "category": "concurrency",
+    "source": "Two buyers competing for the last item must yield exactly one successful purchase and no negative inventory.",
+    "reference_checks": [
+      "one success",
+      "one rejection",
+      "inventory zero"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-17",
+    "origin": "synthetic_engineering_fixture",
+    "category": "list",
+    "source": "Pagination uses page numbers starting at 1 and page sizes between 1 and 100 inclusive.",
+    "reference_checks": [
+      "page zero rejected",
+      "size zero rejected",
+      "size one accepted",
+      "size 100 accepted",
+      "size 101 rejected"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-18",
+    "origin": "synthetic_engineering_fixture",
+    "category": "list",
+    "source": "A list ordered by creation time descending must use record ID descending to break ties.",
+    "reference_checks": [
+      "descending time",
+      "stable ties across pages"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-19",
+    "origin": "synthetic_engineering_fixture",
+    "category": "list",
+    "source": "A filter with no matching records must return an empty list and a total count of zero.",
+    "reference_checks": [
+      "empty list",
+      "total zero"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-20",
+    "origin": "synthetic_engineering_fixture",
+    "category": "list",
+    "source": "Search treats user input as literal text. Quotes and SQL fragments must not change query semantics or expose database errors.",
+    "reference_checks": [
+      "literal quote",
+      "SQL fragment literal",
+      "no database details"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-21",
+    "origin": "synthetic_engineering_fixture",
+    "category": "upload",
+    "source": "An upload accepts only PNG and JPEG images with a maximum size of 5 MiB inclusive. Content must agree with the declared file type.",
+    "reference_checks": [
+      "PNG accepted",
+      "JPEG accepted",
+      "5 MiB accepted",
+      "larger rejected",
+      "spoofed type rejected"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-22",
+    "origin": "synthetic_engineering_fixture",
+    "category": "upload",
+    "source": "An uploaded filename must not allow path traversal. Downloading the file must preserve its content.",
+    "reference_checks": [
+      "traversal denied",
+      "content preserved"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-23",
+    "origin": "synthetic_engineering_fixture",
+    "category": "upload",
+    "source": "Importing a CSV requires name and email columns. Rows with invalid email addresses are reported without importing those rows.",
+    "reference_checks": [
+      "missing columns rejected",
+      "invalid row reported",
+      "invalid row not imported"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-24",
+    "origin": "synthetic_engineering_fixture",
+    "category": "upload",
+    "source": "Deleting an attachment removes access to its download URL while leaving unrelated attachments accessible.",
+    "reference_checks": [
+      "deleted download denied",
+      "unrelated accessible"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-25",
+    "origin": "synthetic_engineering_fixture",
+    "category": "auth",
+    "source": "Five consecutive wrong passwords lock an account for fifteen minutes. A locked account rejects the correct password until the timeout elapses.",
+    "reference_checks": [
+      "four attempts unlocked",
+      "fifth locks",
+      "correct password during lock denied",
+      "after timeout allowed"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-26",
+    "origin": "synthetic_engineering_fixture",
+    "category": "auth",
+    "source": "Logging out invalidates the current session token immediately, including on replay.",
+    "reference_checks": [
+      "logout succeeds",
+      "token replay denied"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-27",
+    "origin": "synthetic_engineering_fixture",
+    "category": "auth",
+    "source": "A password reset token expires after ten minutes and may be used only once.",
+    "reference_checks": [
+      "unexpired accepted",
+      "expired denied",
+      "reuse denied"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-28",
+    "origin": "synthetic_engineering_fixture",
+    "category": "auth",
+    "source": "Login errors must not reveal whether an account exists.",
+    "reference_checks": [
+      "unknown account error",
+      "wrong password same disclosure"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-29",
+    "origin": "synthetic_engineering_fixture",
+    "category": "consistency",
+    "source": "A failed money transfer must leave both source and destination balances unchanged.",
+    "reference_checks": [
+      "source unchanged",
+      "destination unchanged"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-30",
+    "origin": "synthetic_engineering_fixture",
+    "category": "consistency",
+    "source": "Refunding a completed payment credits the original payer exactly once and records the refund.",
+    "reference_checks": [
+      "payer credited",
+      "duplicate prevented",
+      "refund record"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-31",
+    "origin": "synthetic_engineering_fixture",
+    "category": "consistency",
+    "source": "Deleting a parent with active children must be rejected atomically with both parent and children unchanged.",
+    "reference_checks": [
+      "delete rejected",
+      "parent unchanged",
+      "children unchanged"
+    ],
+    "human_review_status": "pending"
+  },
+  {
+    "sample_id": "qa-32",
+    "origin": "synthetic_engineering_fixture",
+    "category": "consistency",
+    "source": "A price change affects new orders only. Existing orders must retain the price captured at creation.",
+    "reference_checks": [
+      "new order new price",
+      "existing order old price"
+    ],
+    "human_review_status": "pending"
+  }
+]

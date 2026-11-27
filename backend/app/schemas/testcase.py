@@ -1,6 +1,7 @@
 from datetime import datetime
 from typing import Optional, List, Any, Dict
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from typing import Annotated
 
 
 # ==================== TestCaseOutline Schemas ====================
@@ -45,6 +46,8 @@ class TestCaseOutlineOut(TestCaseOutlineBase):
     experiment_id: Optional[str] = None
     generation_version: Optional[str] = None
     scenes: Optional[List[Any]] = None
+    outline_revision: Optional[int] = None
+    outline_confirmed_at: Optional[datetime] = None
     approval_status: str = "pending_review"
     reviewed_by: Optional[int] = None
     reviewed_at: Optional[datetime] = None
@@ -80,6 +83,21 @@ class SceneItem(BaseModel):
 
 class SceneExtractOutput(BaseModel):
     scenes: List[SceneItem] = []
+
+
+OutlineText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
+
+
+class OutlineDraftScene(BaseModel):
+    scene: Annotated[OutlineText, Field(min_length=1)]
+    requirement: Optional[OutlineText] = None
+    module: Optional[OutlineText] = None
+    iteration_version: Optional[OutlineText] = None
+
+
+class OutlineConfirmation(BaseModel):
+    revision: int = Field(ge=1)
+    scenes: List[OutlineDraftScene] = Field(min_length=1, max_length=200)
 
 
 class GeneratedTestCaseItem(BaseModel):

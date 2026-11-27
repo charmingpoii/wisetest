@@ -16,6 +16,10 @@ PRODUCTION_ENVS = {"production", "prod"}
 
 
 class Settings(BaseSettings):
+    AUTOMATION_POSTMAN_API_KEY: str = ""
+    AUTOMATION_POSTMAN_COLLECTION_UIDS: str = ""
+    AUTOMATION_K6_ENABLED: bool = False
+    AUTOMATION_K6_TARGETS: str = ""
     model_config = SettingsConfigDict(
         env_file=".env",
         case_sensitive=True,

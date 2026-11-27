@@ -80,7 +80,7 @@ def test_distribute_scene_budget_remainder():
 
 
 def test_distribute_scene_budget_less_than_scenes():
-    assert _distribute_scene_budget(3, 5) == [1, 1, 1, 1, 1]
+    assert _distribute_scene_budget(3, 5) == [1, 1, 1, 0, 0]
 
 
 def test_grounding_score_no_knowledge():

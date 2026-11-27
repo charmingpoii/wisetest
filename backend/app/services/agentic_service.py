@@ -24,8 +24,10 @@ from app.services.testcase_execution_config import (
     normalize_rule_config,
 )
 from app.db.session import SessionLocal
+from app.services.model_runtime import routed_generation
 
 
+@routed_generation
 def generate_test_cases_agentic(
     outline_id: int,
     db: Session,
@@ -93,6 +95,8 @@ def generate_test_cases_agentic(
         # 2. 策略规划
         if state.config.enable_planner:
             state = PlannerAgent().run(state)
+        elif state.use_confirmed_outline or state.effective_rule_config["count_policy"]["mode"] != "adaptive" or state.count_override:
+            state = PlannerAgent().run(state, use_llm=False)
         else:
             state.status = "planning"
             # 禁用 planner 时，给每个场景一个默认规划
@@ -185,6 +189,9 @@ def _build_state(
 
     return TestCaseGenerationState(
         outline_id=outline_id,
+        use_confirmed_outline=outline.outline_confirmed_at is not None,
+        scenes=(outline.scenes or []) if outline.outline_confirmed_at else [],
+        source_content=(outline.content or '') if outline.outline_confirmed_at else '',
         file_path=file_path,
         file_type=file_type,
         supplement=outline.supplement or outline.content or None,
@@ -284,7 +291,7 @@ def _persist_run(state: TestCaseGenerationState, db: Session) -> None:
                 run.agent_logs = agent_logs
                 run.plan_summary = plan_summary
                 run.review_summary = review_summary
-                run.effective_config = {"rule": state.effective_rule_config, "bindings": state.skill_bindings}
+                run.effective_config = {**(run.effective_config or {}), "rule": state.effective_rule_config, "bindings": state.skill_bindings}
                 run.scene_skill_snapshots = {str(k): v for k, v in state.effective_scene_skills.items()}
                 run.count_diagnostics = state.count_diagnostics
                 run.updated_at = utc_now()

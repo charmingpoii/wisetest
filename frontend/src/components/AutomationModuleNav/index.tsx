@@ -6,7 +6,7 @@ import './index.css';
 const items = [
   { key: 'api', label: '接口自动化', path: '/auto-test/projects', icon: <ApiOutlined /> },
   { key: 'ui', label: 'UI 自动化', path: '/auto-test/ui', icon: <DesktopOutlined /> },
-  { key: 'load', label: '压力测试', path: '/auto-test/load', icon: <ThunderboltOutlined />, badge: '规划中' },
+  { key: 'load', label: '压力测试', path: '/auto-test/load', icon: <ThunderboltOutlined /> },
   { key: 'execution', label: '执行记录', path: '/auto-test/ui?panel=execution', icon: <ClockCircleOutlined /> },
   { key: 'environment', label: '环境配置', path: '/auto-test/ui?panel=environments', icon: <SettingOutlined /> },
 ];
@@ -40,7 +40,6 @@ export default function AutomationModuleNav() {
           >
             {item.icon}
             <span>{item.label}</span>
-            {item.badge && <small>{item.badge}</small>}
           </button>
         ))}
       </div>

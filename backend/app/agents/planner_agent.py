@@ -3,6 +3,7 @@
 import concurrent.futures
 import json
 import time
+from contextvars import copy_context
 from typing import Dict, List, Optional
 
 from app.agents.base import BaseAgent
@@ -16,6 +17,7 @@ from app.agents.state import (
 from app.core.config import settings
 from app.core.logging import LOGGER as logger
 from app.services.rag_service import rag_service
+from app.services.model_runtime import structured_llm as routed_structured_llm
 from app.services.llm_usage_service import record_outline_llm_usage, unwrap_structured_response
 from app.services.testcase_service import _distribute_scene_budget, _parse_expected_case_count
 from app.services.scene_conditions import KNOWN_PREDICATES, deterministic_condition, normalize_llm_facts
@@ -45,7 +47,7 @@ class PlannerAgent(BaseAgent):
         "兼容性": "compatibility", "性能": "performance", "数据一致性": "data_consistency",
     }
 
-    def run(self, state: TestCaseGenerationState) -> TestCaseGenerationState:
+    def run(self, state: TestCaseGenerationState, *, use_llm: bool = True) -> TestCaseGenerationState:
         state.status = "planning"
         state.add_log(self.name, "start", f"scenes={len(state.scenes)}")
 
@@ -56,7 +58,7 @@ class PlannerAgent(BaseAgent):
         rule_budgets = self._rule_budgets(state)
 
         planning_log_start = len(state.logs)
-        plans = self._plan_with_llm(state, rule_budgets)
+        plans = self._plan_with_llm(state, rule_budgets) if use_llm else None
         used_full_fallback = plans is None
         if plans is None:
             state.add_log(
@@ -145,6 +147,8 @@ class PlannerAgent(BaseAgent):
             return [policy["per_scene"]] * count
         if mode == "fixed_total":
             return _distribute_scene_budget(policy["total"], count)
+        if state.use_confirmed_outline or state.count_override:
+            return [None] * count
         # Legacy supplement counts remain a supported one-run override.
         legacy_total = _parse_expected_case_count(state.supplement)
         return _distribute_scene_budget(legacy_total, count)
@@ -180,9 +184,10 @@ class PlannerAgent(BaseAgent):
                     usage_response = None
                     started = time.perf_counter()
                     try:
-                        structured_response = rag_service.get_structured_llm(
+                        structured_response = routed_structured_llm(rag_service,
                             ScenePlanOutput,
                             include_raw=True,
+                            bounded_reasoning=True,
                         ).invoke(messages)
                         parse_error = (
                             structured_response.get("parsing_error")
@@ -246,15 +251,18 @@ class PlannerAgent(BaseAgent):
 全局补充要求：
 {state.supplement or '无'}
 
+与本批场景相关的原文需求（仅作业务依据）：
+{json.dumps([item for item in state.requirements if any(start <= index < end for index in item['scene_indices'])], ensure_ascii=False)}
+
 输出要求：
-1. 必须输出符合 ScenePlanOutput 结构的合法 JSON，不要包含 Markdown 代码块或其他说明文字。
+1. 必须输出合法 JSON 对象，顶层 plans 是数组。每项使用原始场景编号作为 scene_index。不要输出 Markdown 或其他说明文字。
 2. 每个场景给出 target_count、coverage_dimensions、retrieval_plan、priority_distribution、reasoning。
 3. 覆盖维度请从 {self._COVERAGE_DIMENSIONS} 中选择，简单场景 1-2 个，复杂场景不超过 4 个。
 4. 优先级分布形如 {{"高": 1, "中": 2, "低": 1}}，且各优先级之和应等于 target_count。
-5. 简单场景 target_count 建议 1-2，普通场景 2-4，复杂场景最多 5。
+5. 以可区分的输入或规则结果估算 target_count，不用固定配额。单个输入有双侧闭区间且要求拒绝越界时，预算至少包含两个有效端点和各自相邻的无效值。简单场景建议 1-2，普通场景 2-4，复杂场景最多 5。
 6. 若补充要求中指定了总用例数，则所有场景的 target_count 之和应接近该总数。
 7. coverage_dimensions 只能使用规范 ID: {self._COVERAGE_DIMENSIONS}。
-8. 对已知条件 {sorted(KNOWN_PREDICATES - {'always'})} 中无法从明确字段判断的项，输出 condition_facts，matched_by 必须为 llm，并给出简短 evidence；未知条件不得自由解释。
+8. 每个场景必须为以下每个条件都输出一条 condition_facts：{sorted(KNOWN_PREDICATES - {'always'})}。未发现适用证据时，明确返回 matched=false，不要省略。每条结构为 {{"predicate":"has_auth_or_roles","matched":false,"matched_by":"llm","evidence":"原文未规定权限或角色"}}。只有原文或场景确实涉及该条件时才返回 true。普通提交动作不等于业务状态流转，单字段的多个输入值不等于多个独立因素。
 9. retrieval_plan 只能在当前场景 Skill 允许检索时启用，top_k 不得超过 Skill 上限，query_terms 可补充但不得删除 Skill 预设词。"""
 
                 messages = [
@@ -300,7 +308,8 @@ class PlannerAgent(BaseAgent):
                 min(settings.LLM_GENERATION_CONCURRENCY, total_batches),
             )
             with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as executor:
-                batch_results = list(executor.map(_plan_batch, batch_specs))
+                futures = [executor.submit(copy_context().run, _plan_batch, spec) for spec in batch_specs]
+                batch_results = [future.result() for future in futures]
 
             for batch_index, start, end, batch_plans, missing_indices, error in batch_results:
                 plans.extend(batch_plans)
@@ -633,20 +642,24 @@ class PlannerAgent(BaseAgent):
         scene_skill["retrieval"] = retrieval
 
     def _apply_count_budget(self, plan: ScenePlan, rule_budget: Optional[int], policy: Dict) -> None:
+        mode = policy.get("mode", "adaptive")
+        plan.count_enforced = mode != "adaptive" or rule_budget is not None
         base = rule_budget if rule_budget is not None else (plan.target_count or 1)
         extra = int(policy.get("max_extra_per_scene", 2))
         required = [item for item in plan.constraints if item.required and item.matched]
         groups = list(dict.fromkeys(self._constraint_group(item) for item in required))
         minimum = max(1, len(groups))
-        max_count = base + extra
-        target = min(max(base, minimum), max_count)
+        max_count = base if plan.count_enforced else base + extra
+        target = base if plan.count_enforced else min(max(base, minimum), max_count)
         plan.base_count = base
         plan.target_count = target
         plan.max_count = max_count
         plan.priority_distribution = self._default_priority_distribution(target)
         if target > base:
             plan.diagnostics.append(f"target_count expanded from {base} to {target} for {minimum} required coverage groups")
-        if minimum > max_count:
+        if plan.count_enforced and minimum > target:
+            plan.diagnostics.append(f"fixed count target={target} cannot cover {minimum} distinct mandatory groups; preserve count and report the gaps")
+        elif minimum > max_count:
             accommodated = set(groups[:max_count])
             omitted = [f"{item.item_type}:{item.item_id}" for item in required if self._constraint_group(item) not in accommodated]
             plan.diagnostics.append(f"required constraints exceed max_count={max_count}: {', '.join(dict.fromkeys(omitted))}")

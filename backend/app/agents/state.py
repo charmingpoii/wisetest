@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.core.time import utc_now
 from app.services.scene_conditions import ConditionFact
@@ -40,6 +40,9 @@ class ScenePlan(BaseModel):
     base_count: Optional[int] = None
     target_count: Optional[int] = None
     max_count: Optional[int] = None
+    # Adaptive plans use target_count as a planning hint only. Explicit fixed
+    # count policies set this flag so quality review can enforce the number.
+    count_enforced: bool = True
     constraints: List[PlanConstraint] = Field(default_factory=list)
     condition_facts: List[ConditionFact] = Field(default_factory=list)
     retrieval_plan: RetrievalPlan = Field(default_factory=RetrievalPlan)
@@ -50,6 +53,11 @@ class ScenePlan(BaseModel):
     methodology_checks: List[str] = Field(default_factory=list)
     skill_checks: List[str] = Field(default_factory=list)
     diagnostics: List[str] = Field(default_factory=list)
+
+    @field_validator("retrieval_plan", mode="before")
+    @classmethod
+    def normalize_empty_retrieval_plan(cls, value):
+        return {} if value is None else value
 
 
 class CoverageCheck(BaseModel):
@@ -69,10 +77,18 @@ class ReviewIssue(BaseModel):
     suggestion: str
 
 
+class RequirementCheck(BaseModel):
+    requirement_id: str
+    covered: bool
+    evidence_case_indices: List[int] = Field(default_factory=list)
+    reason: Optional[str] = None
+
+
 class ReviewReport(BaseModel):
     """ReviewerAgent 对单个场景生成结果的评审报告。"""
 
     scene_index: int
+    requirement_checks: List[RequirementCheck] = Field(default_factory=list)
     passed: bool
     issues: List[ReviewIssue] = Field(default_factory=list)
     suggestions: Optional[str] = None
@@ -125,6 +141,7 @@ class TestCaseGenerationState(BaseModel):
 
     # ===== 输入 =====
     outline_id: int
+    use_confirmed_outline: bool = False
     file_path: Optional[str] = None
     file_type: Optional[str] = None
     supplement: Optional[str] = None
@@ -142,6 +159,9 @@ class TestCaseGenerationState(BaseModel):
     # ===== Agent 中间输出 =====
     scenes: List[Dict[str, Any]] = Field(default_factory=list)
     total_scenes: int = 0
+    source_content: str = ""
+    requirements: List[Dict[str, Any]] = Field(default_factory=list)
+    requirement_diagnostics: List[str] = Field(default_factory=list)
     plan: Dict[int, ScenePlan] = Field(default_factory=dict)
     knowledge: Dict[int, Optional[str]] = Field(default_factory=dict)
     cases: Dict[int, List[Dict[str, Any]]] = Field(default_factory=dict)

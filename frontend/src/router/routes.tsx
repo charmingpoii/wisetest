@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import React, { lazy } from 'react';
 import { Navigate } from 'react-router-dom';
 
 const Login = lazy(() => import('@/pages/Login'));
@@ -19,6 +19,7 @@ const UITestManage = lazy(() => import('@/pages/UITestManage'));
 const LoadTestPlanning = lazy(() => import('@/pages/LoadTestPlanning'));
 const AutomationExecutionRecords = lazy(() => import('@/pages/AutomationExecutionRecords'));
 const AutomationEnvironmentManage = lazy(() => import('@/pages/AutomationEnvironmentManage'));
+const ModelConnectionManage = lazy(() => import('@/pages/ModelConnectionManage'));
 
 export interface RouteConfig {
   path: string;
@@ -147,6 +148,12 @@ export const privateRoutes: RouteConfig[] = [
     element: <AutomationEnvironmentManage />,
     title: '环境配置',
     permission: 'ui_test:environment_manage',
+  },
+  {
+    path: '/settings/models',
+    element: React.createElement(ModelConnectionManage),
+    title: '生成模型',
+    permission: 'testcase:create',
   },
   {
     path: '/auto-test/reports',
